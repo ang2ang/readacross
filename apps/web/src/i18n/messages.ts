@@ -57,6 +57,7 @@ const chinese: Record<string, string> = {
     'Delete record': '删除记录',
     'Could not reopen this file. Please select the original again.': '无法重新打开此文件，请重新选择原文件。',
     'This file does not match the saved record. Reselect the original; a renamed copy is fine.': '此文件与保存的记录不匹配，请重新选择原文件（可以是重命名的副本）。',
+    'Could not reach the local model server. Check that it is running, that CORS allows this site (OLLAMA_ORIGINS for Ollama), and that the browser allows local network access.': '无法连接本地模型服务。请确认服务正在运行、CORS 已允许本站（Ollama 使用 OLLAMA_ORIGINS），并检查浏览器的本地网络访问权限。',
     'Could not read the selected file. Please try again.': '无法读取所选文件，请重试。',
     'Translation settings': '翻译设置',
     'Translation Settings': '翻译设置',

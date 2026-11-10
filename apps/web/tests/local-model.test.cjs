@@ -1,0 +1,86 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const loadSource = require('./load-source.cjs');
+const load = loadSource();
+const { translateText } = load('../../../packages/core/src/ai/client.ts');
+const { translate } = load('../src/i18n/messages.ts');
+
+const options = {
+  provider: 'local',
+  apiKey: '',
+  baseUrl: 'http://localhost:11434/v1',
+  model: 'translategemma:4b',
+  systemPrompt: 'Translate into Simplified Chinese.',
+  temperature: 1.3,
+};
+
+function mockBrowser(t) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { location: { origin: 'https://readacross.example' } },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else delete globalThis.window;
+  });
+}
+
+test('local URLs use the chat endpoint exactly once and retain gateway query parameters', async t => {
+  mockBrowser(t);
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ choices: [{ message: { content: '译文' } }] }));
+  for (const [baseUrl, endpoint] of [
+    ['http://localhost:11434', 'http://localhost:11434/v1/chat/completions'],
+    [' http://localhost:11434/v1/ ', 'http://localhost:11434/v1/chat/completions'],
+    ['http://localhost:11434/v1/chat/completions', 'http://localhost:11434/v1/chat/completions'],
+    ['https://gateway.example/custom/chat/completions/?route=local#settings', 'https://gateway.example/custom/chat/completions?route=local'],
+    ['https://gateway.example/v1?route=local', 'https://gateway.example/v1/chat/completions?route=local'],
+    ['https://gateway.example/api/', 'https://gateway.example/api/openai/chat/completions'],
+    ['/api/openai', 'https://readacross.example/api/openai/chat/completions'],
+  ]) {
+    assert.equal(await translateText('Original text', { ...options, baseUrl }), '译文');
+    const [url, request] = fetch.mock.calls.at(-1).arguments;
+    assert.equal(url, endpoint);
+    assert.equal(request.method, 'POST');
+    assert.equal(JSON.parse(request.body).model, options.model);
+  }
+});
+
+test('cross-origin network failures show localized local-model setup guidance', async t => {
+  mockBrowser(t);
+  const failure = new TypeError('Failed to fetch');
+  t.mock.method(globalThis, 'fetch', async () => { throw failure; });
+  await assert.rejects(translateText('Original text', options), error => {
+    assert.equal(error.cause, failure);
+    assert.match(translate('zh-CN', error.message), /无法连接本地模型服务.*OLLAMA_ORIGINS/);
+    return true;
+  });
+});
+
+test('an HTTP error retains its status and model server details', async t => {
+  mockBrowser(t);
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: { message: 'model not found' } }, { status: 404 }));
+  await assert.rejects(translateText('Original text', options), /404: model not found/);
+});
+
+test('local models have a longer response deadline than hosted models', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const signals = [];
+  t.mock.method(globalThis, 'fetch', (_, { signal }) => new Promise((resolve, reject) => {
+    signals.push(signal);
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  const local = assert.rejects(translateText('Original text', options), /timed out/);
+  const hosted = assert.rejects(translateText('Original text', { ...options, provider: 'hosted' }), /timed out/);
+
+  t.mock.timers.tick(45_000);
+  await hosted;
+  assert.equal(signals[0].aborted, false);
+
+  t.mock.timers.tick(74_999);
+  assert.equal(signals[0].aborted, false);
+  t.mock.timers.tick(1);
+  await local;
+});

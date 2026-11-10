@@ -48,6 +48,7 @@ export default {
     "Delete record": "Eintrag löschen",
     "Could not reopen this file. Please select the original again.": "Die Datei konnte nicht erneut geöffnet werden. Bitte die Originaldatei erneut auswählen.",
     "This file does not match the saved record. Reselect the original; a renamed copy is fine.": "Die Datei passt nicht zum gespeicherten Eintrag. Bitte das Original erneut auswählen; eine umbenannte Kopie ist auch möglich.",
+    "Could not reach the local model server. Check that it is running, that CORS allows this site (OLLAMA_ORIGINS for Ollama), and that the browser allows local network access.": "Der lokale Modellserver ist nicht erreichbar. Prüfen Sie, ob der Server läuft, CORS diese Website zulässt (OLLAMA_ORIGINS für Ollama) und der Browser den Zugriff auf das lokale Netzwerk erlaubt.",
     "Could not read the selected file. Please try again.": "Die ausgewählte Datei konnte nicht gelesen werden. Bitte erneut versuchen.",
     "Translation settings": "Übersetzungseinstellungen",
     "Translation Settings": "Übersetzungseinstellungen",

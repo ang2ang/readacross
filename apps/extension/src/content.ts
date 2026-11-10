@@ -8,7 +8,7 @@ export const config: PlasmoCSConfig = {
 }
 
 // Store original blocks to avoid re-translating (and tracking their processing state)
-const processedBlocks = new WeakSet<HTMLElement>()
+let processedBlocks = new WeakSet<HTMLElement>()
 
 // Cache for instant translation of recycled DOM nodes (Virtual DOM / Infinite scroll)
 // Key: translation settings fingerprint + original text, Value: translated text
@@ -17,25 +17,32 @@ const translationCache = new Map<string, string>()
 // Concurrency Queue to prevent network errors (e.g. ERR_INSUFFICIENT_RESOURCES)
 // when massive text-dense pages (like OPML or raw XML) trigger hundreds of requests.
 class TranslationQueue {
-  private concurrency = 3;
+  concurrency = 3;
   private running = 0;
-  private queue: (() => void)[] = [];
+  private queue: { block: HTMLElement; run: () => void }[] = [];
 
-  add(task: () => Promise<void>) {
-    this.queue.push(() => {
-      this.running++;
-      task().finally(() => {
-        this.running--;
-        this.next();
-      });
+  add(block: HTMLElement, task: () => Promise<void>) {
+    this.queue.push({
+      block,
+      run: () => {
+        this.running++;
+        task().finally(() => {
+          this.running--;
+          this.next();
+        });
+      }
     });
     this.next();
   }
 
   private next() {
     if (this.running >= this.concurrency) return;
-    const task = this.queue.shift();
-    if (task) task();
+    const visible = this.concurrency === 1 ? this.queue.findIndex(({ block }) => {
+      const { top, bottom } = block.getBoundingClientRect();
+      return bottom > 0 && top < window.innerHeight;
+    }) : -1;
+    const [task] = this.queue.splice(Math.max(0, visible), 1);
+    task?.run();
   }
 
   clear() {
@@ -45,7 +52,8 @@ class TranslationQueue {
 const apiQueue = new TranslationQueue()
 
 // State
-let isTranslationActive = false
+let translationSession: AbortController | null = null
+let isLocalModel = false
 let translationState = { translated: 0, total: 0, active: false }
 let currentTargetLang = "简体中文" // Default, will be fetched on start
 let currentCacheContext = "target=简体中文"
@@ -232,8 +240,40 @@ function isSocialStatsOrDateTime(text: string): boolean {
   return remaining.trim().length <= 2
 }
 
+function requestLocalTranslation(text: string, signal: AbortSignal) {
+  return new Promise<{ result?: string; error?: string }>((resolve, reject) => {
+    signal.throwIfAborted()
+    const port = chrome.runtime.connect({ name: "readacross-local-page-translation" })
+    const cleanup = () => {
+      signal.removeEventListener("abort", onAbort)
+      port.disconnect()
+    }
+    const onAbort = () => {
+      cleanup()
+      reject(signal.reason)
+    }
+
+    port.onMessage.addListener(response => {
+      cleanup()
+      resolve(response)
+    })
+    port.onDisconnect.addListener(() => {
+      signal.removeEventListener("abort", onAbort)
+      reject(new Error(chrome.runtime.lastError?.message || "Local translation connection closed"))
+    })
+    signal.addEventListener("abort", onAbort, { once: true })
+    try {
+      port.postMessage({ text })
+    } catch (error) {
+      cleanup()
+      reject(error)
+    }
+  })
+}
+
 async function translateBlock(block: HTMLElement) {
-  if (processedBlocks.has(block)) return
+  const signal = translationSession?.signal
+  if (!signal || processedBlocks.has(block)) return
 
   const rawText = getOriginalInnerText(block)
   if (!rawText || rawText.length < 10) return
@@ -309,17 +349,13 @@ async function translateBlock(block: HTMLElement) {
   const placeholder = createLoadingPlaceholder(block)
 
   // Queue the actual API request to prevent dropping sockets on massive pages
-  apiQueue.add(async () => {
+  apiQueue.add(block, async () => {
     try {
-      const response = await chrome.runtime.sendMessage({
-        type: "TRANSLATE_TEXT",
-        text: text
-      })
-
-      // Remove loading placeholder
-      if (placeholder.parentNode) {
-        placeholder.parentNode.removeChild(placeholder)
-      }
+      if (signal.aborted || !block.isConnected) return
+      const response = isLocalModel
+        ? await requestLocalTranslation(text, signal)
+        : await chrome.runtime.sendMessage({ type: "TRANSLATE_TEXT", text })
+      if (signal.aborted || !block.isConnected) return
 
       if (response?.error) {
         console.warn("ReadAcross Error:", response.error)
@@ -337,9 +373,7 @@ async function translateBlock(block: HTMLElement) {
         }
       }
     } catch (err: any) {
-      if (placeholder.parentNode) {
-        placeholder.parentNode.removeChild(placeholder)
-      }
+      if (signal.aborted || !block.isConnected) return
       if (err?.message?.includes("Extension context invalidated")) {
         // Silently fail if extension was reloaded/updated by the developer
         return
@@ -347,8 +381,11 @@ async function translateBlock(block: HTMLElement) {
       console.error("ReadAcross Messaging error:", err)
       injectErrorIndicator(block, err?.message || "Translation failed")
     } finally {
-      translationState.translated++
-      reportProgress()
+      placeholder.remove()
+      if (!signal.aborted) {
+        translationState.translated++
+        reportProgress()
+      }
     }
   })
 }
@@ -524,7 +561,8 @@ function observeDOMChanges() {
   if (mutationObserver) mutationObserver.disconnect()
 
   mutationObserver = new MutationObserver((mutations) => {
-    if (!isTranslationActive) return
+    const session = translationSession
+    if (!session) return
 
     let needsScan = false
     let needsCacheRestore = false
@@ -574,6 +612,7 @@ function observeDOMChanges() {
     if (needsScan || needsCacheRestore) {
       // Provide a tiny delay to allow batching of React/Vue render cycles
       setTimeout(() => {
+        if (session.signal.aborted) return
         restoreRoots.forEach(root => restoreCachedTranslations(root))
         scanAndQueueTranslation(document.body, false)
       }, 100)
@@ -639,7 +678,7 @@ function startPeriodicRecovery() {
   // Every 2 seconds, find processed blocks that have lost their translation child
   // due to virtual DOM recycling (like Twitter) and instantly restore them from cache.
   recoveryInterval = window.setInterval(() => {
-    if (!isTranslationActive) return
+    if (!translationSession) return
 
     restoreCachedTranslations(document.body)
 
@@ -667,11 +706,15 @@ async function enableContinuousTranslation() {
   }
 
 
-  isTranslationActive = true
+  const session = new AbortController()
+  translationSession = session
+  isLocalModel = false
 
   // Fetch user settings to know the target language for language detection
   try {
     const response = await chrome.runtime.sendMessage({ type: "GET_SETTINGS" })
+    if (session.signal.aborted) return
+    isLocalModel = response?.provider === "local"
     if (response && response.targetLang) {
       currentTargetLang = response.targetLang
     }
@@ -687,11 +730,14 @@ async function enableContinuousTranslation() {
   } catch (e) {
     console.warn("Could not fetch targetLang before translating.", e)
   }
+  if (session.signal.aborted) return
+  apiQueue.concurrency = isLocalModel ? 1 : 3
 
   // 1. Setup IntersectionObserver
   if (intersectionObserver) intersectionObserver.disconnect()
 
   intersectionObserver = new IntersectionObserver((entries) => {
+    if (session.signal.aborted) return
     entries.forEach(entry => {
       if (entry.isIntersecting) {
         const target = entry.target as HTMLElement
@@ -717,7 +763,8 @@ async function enableContinuousTranslation() {
 }
 
 function disableContinuousTranslation() {
-  isTranslationActive = false
+  translationSession?.abort()
+  translationSession = null
   apiQueue.clear()
   if (intersectionObserver) intersectionObserver.disconnect()
   if (mutationObserver) mutationObserver.disconnect()
@@ -731,13 +778,14 @@ function disableContinuousTranslation() {
   document.querySelectorAll('[data-readacross-processed]').forEach(el => {
     el.removeAttribute('data-readacross-processed')
   })
+  processedBlocks = new WeakSet<HTMLElement>()
 
   translationState = { translated: 0, total: 0, active: false }
   reportProgress()
 }
 
 async function toggleTranslation() {
-  if (isTranslationActive) {
+  if (translationSession) {
     disableContinuousTranslation()
   } else {
     await enableContinuousTranslation()
@@ -758,7 +806,7 @@ window.addEventListener("keydown", (e) => {
 // Listen for messages from the popup
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.type === "START_TRANSLATION") {
-    if (!isTranslationActive) {
+    if (!translationSession) {
       enableContinuousTranslation().then(() => {
         sendResponse({ success: true })
       })
@@ -771,7 +819,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     sendResponse({ success: true })
   }
   if (request.type === "GET_TRANSLATION_STATE") {
-    sendResponse({ isActive: isTranslationActive })
+    sendResponse({ isActive: !!translationSession })
   }
 })
 

@@ -76,7 +76,6 @@ function OptionsPage() {
             />
             <span className="opt-temp-value">{(settings.temperature ?? 0.3).toFixed(1)}</span>
           </div>
-          <p className="hint">Lower = more deterministic, Higher = more creative</p>
         </div>
       </div>
 
@@ -103,14 +102,27 @@ function OptionsPage() {
               className={`opt-provider-btn ${settings.provider === "ollama" ? "active" : ""}`}
               onClick={() => { settings.setProvider("ollama"); settings.setModel(""); }}
             >
-              Ollama
+              Ollama Cloud
+            </button>
+            <button
+              type="button"
+              aria-pressed={settings.provider === "local"}
+              className={`opt-provider-btn ${settings.provider === "local" ? "active" : ""}`}
+              onClick={() => {
+                if (settings.provider === "local") return
+                settings.setProvider("local")
+                settings.setModel("")
+              }}
+            >
+              Local LLM
             </button>
           </div>
         </div>
 
         <div className="opt-form-group">
-          <label>{settings.provider === "deepseek" ? "DeepSeek" : settings.provider === "openai" ? "OpenAI" : settings.provider === "ollama" ? "Ollama" : "Local"} API Key</label>
+          <label htmlFor="options-api-key">{settings.provider === "local" ? "API Key (optional)" : "API Key"}</label>
           <input
+            id="options-api-key"
             type="password"
             value={settings.provider === "deepseek" ? settings.deepseekKey : settings.provider === "openai" ? settings.openAiKey : settings.provider === "ollama" ? settings.ollamaKey : settings.localKey}
             onChange={(e) => {
@@ -126,12 +138,12 @@ function OptionsPage() {
             }}
             placeholder={settings.provider === "local" ? "Usually not required for local models" : settings.provider === "ollama" ? "Ollama API key" : "sk-..."}
           />
-          <p className="hint">Stored locally in your browser. Never sent to third parties.</p>
         </div>
 
         <div className="opt-form-group">
-          <label>Base URL</label>
+          <label htmlFor="options-base-url">Base URL</label>
           <input
+            id="options-base-url"
             type="text"
             value={settings.provider === "deepseek" ? settings.deepseekBaseUrl : settings.provider === "openai" ? settings.openAiBaseUrl : settings.provider === "ollama" ? settings.ollamaBaseUrl : settings.localBaseUrl}
             onChange={(e) => {
@@ -150,14 +162,14 @@ function OptionsPage() {
         </div>
 
         <div className="opt-form-group">
-          <label>Model</label>
+          <label htmlFor="options-model">Model</label>
           <input
+            id="options-model"
             type="text"
             value={settings.model}
             onChange={(e) => settings.setModel(e.target.value)}
             placeholder={settings.defaultModel}
           />
-          <p className="hint">Leave empty to use default: {settings.defaultModel}</p>
         </div>
       </div>
     </div>

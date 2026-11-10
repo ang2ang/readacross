@@ -25,6 +25,46 @@ let translationProgress = { translated: 0, total: 0, active: false }
 const TRANSLATION_CACHE_MAX_ENTRIES = 1500
 const translationResultCache = new Map<string, string>()
 const inFlightTranslations = new Map<string, Promise<string>>()
+let localTranslationTail: Promise<unknown> = Promise.resolve()
+
+function translateWithLocalQueue(
+  text: string,
+  options: Parameters<typeof translateText>[1],
+  readCached?: () => string | undefined
+) {
+  if (options.provider !== "local") return translateText(text, options)
+
+  // Keep the worker alive while a local request is waiting for its response.
+  const request = localTranslationTail.then(async () => {
+    options.signal?.throwIfAborted()
+    const cached = readCached?.()
+    if (cached !== undefined) return cached
+    const keepAlive = setInterval(() => {
+      void chrome.runtime.getPlatformInfo().catch(() => {})
+    }, 20_000)
+    try {
+      return await translateText(text, options)
+    } finally {
+      clearInterval(keepAlive)
+    }
+  })
+  localTranslationTail = request.catch(() => {})
+  return request
+}
+
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== "readacross-local-page-translation") return
+
+  const controller = new AbortController()
+  port.onDisconnect.addListener(() => controller.abort())
+  const translate = (request: { text: string }) => {
+    port.onMessage.removeListener(translate)
+    void handleTranslationRequest(request, response => {
+      if (!controller.signal.aborted) port.postMessage(response)
+    }, controller.signal)
+  }
+  port.onMessage.addListener(translate)
+})
 
 function getTranslationRequestCacheKey(
   settings: Awaited<ReturnType<typeof getSettings>>,
@@ -62,7 +102,7 @@ function setCachedTranslation(key: string, result: string) {
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.type === "TRANSLATE_TEXT") {
-    handleTranslationRequest(request, sender, sendResponse)
+    handleTranslationRequest(request, sendResponse)
     return true
   }
 
@@ -221,7 +261,7 @@ CRITICAL RULES:
     let result = ""
     let parsedLinesCount = 0
 
-    await translateText(numberedText, {
+    await translateWithLocalQueue(numberedText, {
       provider,
       apiKey,
       baseUrl,
@@ -300,13 +340,21 @@ CRITICAL RULES:
   }
 }
 
-async function handleTranslationRequest(request: any, sender: chrome.runtime.MessageSender, sendResponse: (response: any) => void) {
+async function handleTranslationRequest(
+  request: { text: string; promptStyle?: PromptStyle },
+  sendResponse: (response: { result?: string; cached?: boolean; error?: string }) => void,
+  signal?: AbortSignal
+) {
   try {
-    const text = request.text as string
-    const promptStyleOverride = request.promptStyle as PromptStyle | undefined
+    const { text, promptStyle: promptStyleOverride } = request
     const settings = await getSettings()
+    signal?.throwIfAborted()
     const { provider, apiKey, baseUrl, model, temperature, style, targetLang } = settings
 
+    if (signal && provider !== "local") {
+      sendResponse({ error: "The model provider changed. Restart page translation." })
+      return
+    }
     if (!apiKey && provider !== "local" && provider !== "hosted") {
       sendResponse({ error: "API Key is missing. Please configure it in the extension popup." })
       return
@@ -321,40 +369,38 @@ async function handleTranslationRequest(request: any, sender: chrome.runtime.Mes
       return
     }
 
-    const pending = inFlightTranslations.get(cacheKey)
+    // Page requests can be cancelled independently when a tab stops translating.
+    const pending = signal ? undefined : inFlightTranslations.get(cacheKey)
     if (pending) {
       const result = await pending
       try { sendResponse({ result, cached: true }) } catch (e) { console.debug("Context invalidated") }
       return
     }
 
-    const translationPromise = (async () => {
-      let result = ""
-      await translateText(text, {
-        provider,
-        apiKey,
-        baseUrl,
-        model,
-        temperature,
-        systemPrompt,
-        onStream: (chunk) => {
-          result += chunk
-        }
-      })
-      setCachedTranslation(cacheKey, result)
+    const translationPromise = translateWithLocalQueue(text, {
+      provider,
+      apiKey,
+      baseUrl,
+      model,
+      temperature,
+      systemPrompt,
+      signal
+    }, () => getCachedTranslation(cacheKey)).then(result => {
+      if (!signal?.aborted) setCachedTranslation(cacheKey, result)
       return result
-    })()
+    })
 
-    inFlightTranslations.set(cacheKey, translationPromise)
+    if (!signal) inFlightTranslations.set(cacheKey, translationPromise)
     let result = ""
     try {
       result = await translationPromise
     } finally {
-      inFlightTranslations.delete(cacheKey)
+      if (!signal) inFlightTranslations.delete(cacheKey)
     }
 
     try { sendResponse({ result }) } catch (e) { console.debug("Context invalidated") }
   } catch (error: any) {
+    if (signal?.aborted) return
     console.error("Translation error:", error)
     try { sendResponse({ error: error.message || "Translation failed" }) } catch (e) { console.debug("Context invalidated") }
   }

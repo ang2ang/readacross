@@ -299,16 +299,6 @@ const SettingsDialog: React.FC<Pick<SettingsModalProps, 'onClose'>> = ({ onClose
                                 {t("Local LLM")}
                             </button>
                         </div>
-                        {draft.provider === 'local' && (
-                            <p className="text-xs text-amber-700 bg-amber-50 px-3 py-2 rounded-lg border border-amber-100">
-                                {t("Connect to your own local model server, for example Ollama at")} <code>http://192.168.1.20:11434</code>{t(". The app will automatically use the OpenAI-compatible")} <code>/v1</code> {t("endpoint.")}
-                            </p>
-                        )}
-                        {draft.provider === 'ollama' && (
-                            <p className="text-xs text-violet-700 bg-violet-50 px-3 py-2 rounded-lg border border-violet-100">
-                                {t("Uses the")} <a href="https://ollama.com" target="_blank" rel="noopener noreferrer" className="underline">{t("Ollama Cloud API")}</a> {t("directly. Create an API key at")} <a href="https://ollama.com/settings/keys" target="_blank" rel="noopener noreferrer" className="underline">ollama.com/settings/keys</a>{t(". Free tier available.")}
-                            </p>
-                        )}
                     </div>
 
                     {/* API Key — hidden for local provider */}
@@ -325,7 +315,6 @@ const SettingsDialog: React.FC<Pick<SettingsModalProps, 'onClose'>> = ({ onClose
                                 onChange={(e) => setDraft(d => ({ ...d, apiKey: e.target.value }))}
                                 className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                             />
-                            <p className="text-xs text-slate-500">{t("Stored locally in your browser.")}</p>
                         </div>
                     )}
 
@@ -372,7 +361,6 @@ const SettingsDialog: React.FC<Pick<SettingsModalProps, 'onClose'>> = ({ onClose
                             onChange={(e) => setDraft(d => ({ ...d, temperature: parseFloat(e.target.value) }))}
                             className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-500"
                         />
-                        <p className="text-xs text-slate-500">{t("Lower = more deterministic, Higher = more creative")}</p>
                     </div>
 
                     <div className="space-y-2">

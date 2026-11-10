@@ -48,6 +48,7 @@ export default {
     "Delete record": "記録を削除",
     "Could not reopen this file. Please select the original again.": "ファイルを開けませんでした。元のファイルを再選択してください。",
     "This file does not match the saved record. Reselect the original; a renamed copy is fine.": "保存した記録とファイルが一致しません。元のファイルを再選択してください。名前を変更したコピーでも構いません。",
+    "Could not reach the local model server. Check that it is running, that CORS allows this site (OLLAMA_ORIGINS for Ollama), and that the browser allows local network access.": "ローカルモデルサーバーに接続できません。サーバーが起動していること、CORS でこのサイトが許可されていること（Ollama では OLLAMA_ORIGINS）、ブラウザーでローカルネットワークへのアクセスが許可されていることを確認してください。",
     "Could not read the selected file. Please try again.": "選択したファイルを読み込めませんでした。もう一度お試しください。",
     "Translation settings": "翻訳設定",
     "Translation Settings": "翻訳設定",

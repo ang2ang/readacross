@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import type { TranslationOptions } from '../types/index.js';
 
 const REQUEST_TIMEOUT_MS = 45000;
+const LOCAL_REQUEST_TIMEOUT_MS = 120000;
 const STREAM_IDLE_TIMEOUT_MS = 15000;
 
 type ChatCompletionResponse = {
@@ -18,22 +19,21 @@ type ChatCompletionResponse = {
     } | string;
 };
 
-function normalizeLocalOllamaBaseUrl(baseUrl: string): string {
-    const trimmed = baseUrl.trim().replace(/\/+$/, '');
+function resolveLocalChatEndpoint(baseUrl: string, resolvedBaseUrl: string): string {
+    const endpoint = new URL(resolvedBaseUrl);
+    let path = endpoint.pathname.replace(/\/+$/, '');
 
-    if (!/^https?:\/\//i.test(trimmed)) {
-        return baseUrl;
+    if (!/\/chat\/completions$/i.test(path)) {
+        // Absolute addresses use the Ollama defaults. Relative paths already name a proxy.
+        if (/^https?:\/\//i.test(baseUrl.trim()) && !/\/(?:v1|api\/openai)$/i.test(path)) {
+            path += /\/api$/i.test(path) ? '/openai' : '/v1';
+        }
+        path += '/chat/completions';
     }
 
-    if (/\/(v1|api\/openai)$/i.test(trimmed)) {
-        return trimmed;
-    }
-
-    if (/\/api$/i.test(trimmed)) {
-        return `${trimmed}/openai`;
-    }
-
-    return `${trimmed}/v1`;
+    endpoint.pathname = path;
+    endpoint.hash = '';
+    return endpoint.href;
 }
 
 function isCrossOriginBrowserRequest(resolvedBaseUrl: string): boolean {
@@ -50,22 +50,11 @@ function isCrossOriginBrowserRequest(resolvedBaseUrl: string): boolean {
 
 function normalizeProviderError(
     error: unknown,
-    provider: TranslationOptions['provider'],
     resolvedBaseUrl: string,
     abortReason?: unknown
 ): Error {
     if (!(error instanceof Error)) {
         return new Error(String(error));
-    }
-
-    if (provider === 'local' && isCrossOriginBrowserRequest(resolvedBaseUrl)) {
-        const message = error.message || '';
-        if (message.includes('405')) {
-            return new Error(
-                `Remote Ollama returned 405. This is usually the browser's CORS preflight (OPTIONS) being rejected by the remote host or reverse proxy. ` +
-                `Use the hosted proxy, or enable CORS/OPTIONS on ${new URL(resolvedBaseUrl).origin}.`
-            );
-        }
     }
 
     if (error.name === 'AbortError') {
@@ -160,14 +149,12 @@ function createRequestController(signal?: AbortSignal): {
  * an absolute URL as the base — a relative path like '/api/openai' will
  * throw "Failed to construct 'URL': Invalid URL".
  */
-function resolveBaseUrl(baseUrl: string | undefined, provider?: TranslationOptions['provider']): string {
+function resolveBaseUrl(baseUrl: string | undefined): string {
     if (!baseUrl) {
         throw new Error('Translation baseUrl is empty or undefined. Please check your provider settings.');
     }
 
-    const normalizedBaseUrl = provider === 'local'
-        ? normalizeLocalOllamaBaseUrl(baseUrl)
-        : baseUrl.trim();
+    const normalizedBaseUrl = baseUrl.trim();
 
     // Already an absolute URL (http:// or https://) — use as-is
     if (/^https?:\/\//i.test(normalizedBaseUrl)) {
@@ -192,7 +179,7 @@ export const translateText = async (
 ): Promise<string> => {
     const { provider, apiKey, baseUrl, model, temperature, systemPrompt, signal, onStream } = options;
 
-    const resolvedBaseUrl = resolveBaseUrl(baseUrl, provider);
+    const resolvedBaseUrl = resolveBaseUrl(baseUrl);
     const requestController = createRequestController(signal);
     const isOllamaProvider = provider === 'local' || provider === 'hosted' || provider === 'ollama';
 
@@ -201,7 +188,7 @@ export const translateText = async (
 
     requestTimeoutId = setTimeout(() => {
         requestController.abort('Request timed out');
-    }, REQUEST_TIMEOUT_MS);
+    }, provider === 'local' ? LOCAL_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
 
     if (isOllamaProvider) {
         try {
@@ -229,6 +216,8 @@ export const translateText = async (
                     // Extension or custom Ollama URL: call directly
                     chatEndpoint = `${resolvedBaseUrl.replace(/\/+$/, '')}/api/chat`;
                 }
+            } else if (provider === 'local') {
+                chatEndpoint = resolveLocalChatEndpoint(baseUrl, resolvedBaseUrl);
             } else {
                 chatEndpoint = `${resolvedBaseUrl.replace(/\/+$/, '')}/chat/completions`;
             }
@@ -259,6 +248,14 @@ export const translateText = async (
                 headers,
                 signal: requestController.signal,
                 body: JSON.stringify(requestBody),
+            }).catch((error: unknown) => {
+                if (provider === 'local' && error instanceof TypeError && isCrossOriginBrowserRequest(resolvedBaseUrl)) {
+                    throw new Error(
+                        'Could not reach the local model server. Check that it is running, that CORS allows this site (OLLAMA_ORIGINS for Ollama), and that the browser allows local network access.',
+                        { cause: error }
+                    );
+                }
+                throw error;
             });
 
             const responseText = await response.text();
@@ -284,7 +281,7 @@ export const translateText = async (
             onStream?.(fullTranslation);
             return fullTranslation;
         } catch (error) {
-            throw normalizeProviderError(error, provider, resolvedBaseUrl, requestController.signal.reason);
+            throw normalizeProviderError(error, resolvedBaseUrl, requestController.signal.reason);
         } finally {
             if (requestTimeoutId) {
                 clearTimeout(requestTimeoutId);
@@ -340,7 +337,7 @@ export const translateText = async (
             fullTranslation += content;
         }
     } catch (error) {
-        throw normalizeProviderError(error, provider, resolvedBaseUrl, requestController.signal.reason);
+        throw normalizeProviderError(error, resolvedBaseUrl, requestController.signal.reason);
     } finally {
         if (requestTimeoutId) {
             clearTimeout(requestTimeoutId);

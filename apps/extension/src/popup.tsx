@@ -327,34 +327,28 @@ function IndexPopup() {
         <div className="settings-form">
           {/* Provider */}
           <div className="form-group">
-            <label><Server size={12} /> Provider</label>
+            <label htmlFor="popup-provider"><Server size={12} /> Provider</label>
             <select
+              id="popup-provider"
               value={settings.provider}
               onChange={(e) => {
-                settings.setProvider(e.target.value as any);
+                settings.setProvider(e.target.value as Provider);
                 settings.setModel("");
               }}
             >
               <option value="deepseek">DeepSeek</option>
               <option value="openai">OpenAI</option>
-              <option value="ollama">Ollama</option>
+              <option value="ollama">Ollama Cloud</option>
+              <option value="local">Local LLM</option>
             </select>
           </div>
-
-          {/* Hosted info banner */}
-          {settings.provider === "hosted" && (
-            <div className="form-group">
-              <p style={{ fontSize: 11, color: "#059669", background: "#ecfdf5", padding: "6px 8px", borderRadius: 6, margin: 0, border: "1px solid #a7f3d0" }}>
-                🟢 Using site-hosted model — no API key needed.
-              </p>
-            </div>
-          )}
 
           {/* API Key — hidden for hosted provider */}
           {settings.provider !== "hosted" && (
             <div className="form-group">
-              <label><Key size={12} /> API Key</label>
+              <label htmlFor="popup-api-key"><Key size={12} /> {settings.provider === "local" ? "API Key (optional)" : "API Key"}</label>
               <input
+                id="popup-api-key"
                 type="password"
                 value={settings.provider === "deepseek" ? settings.deepseekKey : settings.provider === "openai" ? settings.openAiKey : settings.provider === "ollama" ? settings.ollamaKey : settings.localKey}
                 onChange={(e) => {
@@ -368,7 +362,7 @@ function IndexPopup() {
                     settings.setLocalKey(e.target.value)
                   }
                 }}
-                placeholder={settings.provider === "local" ? "Skipped for local" : settings.provider === "ollama" ? "Ollama API key" : "sk-..."}
+                placeholder={settings.provider === "local" ? "Leave blank for local Ollama" : settings.provider === "ollama" ? "Ollama API key" : "sk-..."}
               />
             </div>
           )}
@@ -376,8 +370,9 @@ function IndexPopup() {
           {/* Base URL — hidden for hosted provider */}
           {settings.provider !== "hosted" && (
             <div className="form-group">
-              <label><Server size={12} /> Base URL</label>
+              <label htmlFor="popup-base-url"><Server size={12} /> Base URL</label>
               <input
+                id="popup-base-url"
                 type="text"
                 value={settings.provider === "deepseek" ? settings.deepseekBaseUrl : settings.provider === "openai" ? settings.openAiBaseUrl : settings.provider === "ollama" ? settings.ollamaBaseUrl : settings.localBaseUrl}
                 onChange={(e) => {
@@ -398,8 +393,9 @@ function IndexPopup() {
 
           {/* Model */}
           <div className="form-group">
-            <label><BookOpen size={12} /> Model</label>
+            <label htmlFor="popup-model"><BookOpen size={12} /> Model</label>
             <input
+              id="popup-model"
               type="text"
               value={settings.model}
               onChange={(e) => settings.setModel(e.target.value)}

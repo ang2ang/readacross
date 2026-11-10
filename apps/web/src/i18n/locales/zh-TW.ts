@@ -38,6 +38,7 @@ export default {
     "Could not copy the translation.": "無法複製譯文。",
     "Could not delete local records. Try again.": "無法刪除本地記錄，請重試。",
     "Could not export Markdown. Please try again.": "無法導出 Markdown，請重試。",
+    "Could not reach the local model server. Check that it is running, that CORS allows this site (OLLAMA_ORIGINS for Ollama), and that the browser allows local network access.": "無法連線至本機模型服務。請確認服務正在執行、CORS 已允許本站（Ollama 使用 OLLAMA_ORIGINS），並檢查瀏覽器的本機網路存取權限。",
     "Could not read the selected file. Please try again.": "無法讀取所選文件，請重試。",
     "Could not reopen this file. Please select the original again.": "無法重新打開此文件，請重新選擇原文件。",
     "Could not return to the previous reading position.": "無法返回之前的閱讀位置。",
