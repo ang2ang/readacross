@@ -333,7 +333,6 @@ function IndexPopup() {
               value={settings.provider}
               onChange={(e) => {
                 settings.setProvider(e.target.value as Provider);
-                settings.setModel("");
               }}
             >
               <option value="deepseek">DeepSeek</option>

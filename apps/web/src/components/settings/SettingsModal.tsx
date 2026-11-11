@@ -16,6 +16,9 @@ interface LocalSettings {
     apiKey: string;
     baseUrl: string;
     model: string;
+    keys: Partial<Record<Provider, string>>;
+    baseUrls: Partial<Record<Provider, string>>;
+    models: Partial<Record<Provider, string>>;
     temperature: number;
     targetLanguage: string;
     promptStyle: PromptStyle;
@@ -71,6 +74,9 @@ const SettingsDialog: React.FC<Pick<SettingsModalProps, 'onClose'>> = ({ onClose
         apiKey: settings.apiKey,
         baseUrl: settings.baseUrl,
         model: settings.model,
+        keys: {},
+        baseUrls: {},
+        models: {},
         temperature: settings.temperature,
         targetLanguage: settings.targetLanguage,
         promptStyle: settings.promptStyle,
@@ -86,6 +92,11 @@ const SettingsDialog: React.FC<Pick<SettingsModalProps, 'onClose'>> = ({ onClose
     const handleSave = () => {
         // Apply all changes to the store
         settings.setProvider(draft.provider);
+        useSettingsStore.setState(state => ({
+            keys: { ...state.keys, ...draft.keys },
+            baseUrls: { ...state.baseUrls, ...draft.baseUrls },
+            models: { ...state.models, ...draft.models },
+        }));
         settings.setApiKey(draft.apiKey);
         settings.setBaseUrl(draft.baseUrl);
         settings.setModel(draft.model);
@@ -130,26 +141,37 @@ const SettingsDialog: React.FC<Pick<SettingsModalProps, 'onClose'>> = ({ onClose
 
     const handleProviderChange = (newProvider: Provider) => {
         setDraft(d => {
+            if (d.provider === newProvider) return d;
+            const keys = { ...d.keys, [d.provider]: d.apiKey };
+            const baseUrls = { ...d.baseUrls, [d.provider]: d.baseUrl };
+            const models = { ...d.models, [d.provider]: d.model };
             const defaultBaseUrl = newProvider === 'hosted'
                 ? '/api/openai'
                 : newProvider === 'deepseek'
                     ? 'https://api.deepseek.com'
                     : newProvider === 'openai'
                         ? 'https://api.openai.com/v1'
-                        : 'http://localhost:11434/v1';
+                        : newProvider === 'ollama'
+                            ? 'https://ollama.com'
+                            : 'http://localhost:11434/v1';
             const defaultModel = newProvider === 'hosted'
                 ? 'qwen3.5:9b'
                 : newProvider === 'deepseek'
                     ? 'deepseek-chat'
                     : newProvider === 'openai'
                         ? 'gpt-4o'
-                        : 'qwen2.5:7b';
+                        : newProvider === 'ollama'
+                            ? 'deepseek-v4-flash'
+                            : 'qwen2.5:7b';
             return {
                 ...d,
                 provider: newProvider,
-                apiKey: settings.keys[newProvider] ?? '',
-                baseUrl: settings.baseUrls[newProvider] ?? defaultBaseUrl,
-                model: settings.models[newProvider] ?? defaultModel,
+                apiKey: keys[newProvider] ?? settings.keys[newProvider] ?? '',
+                baseUrl: baseUrls[newProvider] ?? settings.baseUrls[newProvider] ?? defaultBaseUrl,
+                model: models[newProvider] ?? settings.models[newProvider] ?? defaultModel,
+                keys,
+                baseUrls,
+                models,
             };
         });
     };

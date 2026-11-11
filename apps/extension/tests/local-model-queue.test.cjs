@@ -41,7 +41,12 @@ function fixture(provider) {
       }
     },
     require(id) {
-      if (id === "@plasmohq/storage") return { Storage: class { async get(key) { return settings[key] } } }
+      if (id === "@plasmohq/storage") return {
+        Storage: class {
+          async get(key) { return settings[key] }
+          async getMany(keys) { return Object.fromEntries(keys.map(key => [key, settings[key]])) }
+        }
+      }
       if (id === "./hooks/useExtensionSettings") {
         return { STORAGE_KEYS: new Proxy({}, { get: (_, key) => key }) }
       }

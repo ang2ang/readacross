@@ -88,19 +88,19 @@ function OptionsPage() {
           <div className="opt-provider-toggle">
             <button
               className={`opt-provider-btn ${settings.provider === "deepseek" ? "active" : ""}`}
-              onClick={() => { settings.setProvider("deepseek"); settings.setModel(""); }}
+              onClick={() => settings.setProvider("deepseek")}
             >
               DeepSeek
             </button>
             <button
               className={`opt-provider-btn ${settings.provider === "openai" ? "active" : ""}`}
-              onClick={() => { settings.setProvider("openai"); settings.setModel(""); }}
+              onClick={() => settings.setProvider("openai")}
             >
               OpenAI
             </button>
             <button
               className={`opt-provider-btn ${settings.provider === "ollama" ? "active" : ""}`}
-              onClick={() => { settings.setProvider("ollama"); settings.setModel(""); }}
+              onClick={() => settings.setProvider("ollama")}
             >
               Ollama Cloud
             </button>
@@ -108,11 +108,7 @@ function OptionsPage() {
               type="button"
               aria-pressed={settings.provider === "local"}
               className={`opt-provider-btn ${settings.provider === "local" ? "active" : ""}`}
-              onClick={() => {
-                if (settings.provider === "local") return
-                settings.setProvider("local")
-                settings.setModel("")
-              }}
+              onClick={() => settings.setProvider("local")}
             >
               Local LLM
             </button>

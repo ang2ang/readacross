@@ -1,5 +1,9 @@
 import { useStorage } from "@plasmohq/storage/hook"
+import { Storage } from "@plasmohq/storage"
 import type { Provider, PromptStyle } from "@readacross/core"
+
+const providerStorage = new Storage()
+let providerChangeTail: Promise<unknown> = Promise.resolve()
 
 // Default hosted proxy URL — change this to your deployed site
 export const DEFAULT_HOSTED_BASE_URL = "https://readacross.pages.dev/api/openai"
@@ -24,7 +28,7 @@ export const STORAGE_KEYS = {
 }
 
 export function useExtensionSettings() {
-  const [provider, setProvider] = useStorage<Provider>(STORAGE_KEYS.PROVIDER, "hosted")
+  const [provider] = useStorage<Provider>(STORAGE_KEYS.PROVIDER, "hosted")
   const [openAiKey, setOpenAiKey] = useStorage<string>(STORAGE_KEYS.API_KEY_OPENAI, "")
   const [deepseekKey, setDeepseekKey] = useStorage<string>(STORAGE_KEYS.API_KEY_DEEPSEEK, "")
   const [localKey, setLocalKey] = useStorage<string>(STORAGE_KEYS.API_KEY_LOCAL, "")
@@ -62,6 +66,26 @@ export function useExtensionSettings() {
   const baseUrl = provider === "hosted" ? hostedBaseUrl : provider === "deepseek" ? deepseekBaseUrl : provider === "openai" ? openAiBaseUrl : provider === "ollama" ? ollamaBaseUrl : localBaseUrl
   const defaultModel = provider === "hosted" ? "qwen3.5:9b" : provider === "deepseek" ? "deepseek-chat" : provider === "openai" ? "gpt-4o-mini" : provider === "ollama" ? "deepseek-v4-flash" : "qwen2.5:7b"
   const effectiveModel = model || defaultModel
+
+  function setProvider(nextProvider: Provider) {
+    const change = providerChangeTail.then(async () => {
+      const nextModelKey = `${STORAGE_KEYS.MODEL}_${nextProvider}`
+      const saved = await providerStorage.getMany<string>([
+        STORAGE_KEYS.PROVIDER, STORAGE_KEYS.MODEL, nextModelKey
+      ])
+      const previousProvider = saved[STORAGE_KEYS.PROVIDER] || "hosted"
+      if (previousProvider === nextProvider) return
+
+      // Preserve the legacy active model and publish the provider/model pair together.
+      await providerStorage.setMany({
+        [`${STORAGE_KEYS.MODEL}_${previousProvider}`]: saved[STORAGE_KEYS.MODEL] ?? "",
+        [STORAGE_KEYS.MODEL]: saved[nextModelKey] ?? "",
+        [STORAGE_KEYS.PROVIDER]: nextProvider
+      })
+    })
+    providerChangeTail = change.catch(() => {})
+    return change
+  }
 
   return {
     provider, setProvider,

@@ -209,7 +209,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 })
 
 async function getSettings() {
-  const provider = await storage.get<Provider>(STORAGE_KEYS.PROVIDER) || "hosted"
+  const selection = await storage.getMany<string>([STORAGE_KEYS.PROVIDER, STORAGE_KEYS.MODEL])
+  const provider = selection[STORAGE_KEYS.PROVIDER] as Provider || "hosted"
   const apiKey = provider === "hosted"
     ? ""
     : provider === "deepseek"
@@ -230,7 +231,7 @@ async function getSettings() {
           : await storage.get<string>(STORAGE_KEYS.BASE_URL_LOCAL) || "http://localhost:11434/v1"
   const style = await storage.get<PromptStyle>(STORAGE_KEYS.PROMPT_STYLE) || "General"
   const targetLang = await storage.get<string>(STORAGE_KEYS.TARGET_LANG) || "简体中文"
-  const customModel = await storage.get<string>(STORAGE_KEYS.MODEL) || ""
+  const customModel = selection[STORAGE_KEYS.MODEL] || ""
   const temperature = await storage.get<number>(STORAGE_KEYS.TEMPERATURE) ?? 0.3
 
   const defaultModel = provider === "hosted" ? "qwen3.5:9b" : provider === "deepseek" ? "deepseek-chat" : provider === "openai" ? "gpt-4o-mini" : provider === "ollama" ? "deepseek-v4-flash" : "qwen2.5:7b"
