@@ -2,90 +2,74 @@
 
 [English](README.md) | **简体中文**
 
-用 AI 阅读和翻译文档、文本、图片与网页。
+支持 **Web**、**浏览器扩展** 与 **Obsidian** 的 AI 双语阅读与翻译工具。
 
-## 功能
+## 三端功能
 
-- **PDF 与 EPUB**：章节与页面导航、PDF 链接跳转、缩放和字号调整。
-- **文本与图片**：粘贴文本，或上传图片并在浏览器中进行 OCR 识别。
-- **双语对照**：翻译选中文字或当前页面，对照译文并定位原文。
-- **保存与导出**：恢复本地文档阅读进度和已完成译文，导出 Markdown。
-- **七种 Web 界面语言**：简体中文、English、日本語、Français、Deutsch、Português、繁體中文。
-- **浏览器扩展**：网页行内翻译，适配 GitHub 内容和可用的 YouTube 字幕。
+- **Web 阅读器（`apps/web`）**：支持 PDF / EPUB 阅读（目录、PDF 链接、缩放/字号）、粘贴文本与浏览器本地图片 OCR；选中或整页双语对照、定位原文与返回阅读、本地进度恢复、Markdown 导出；内置 7 种界面语言（简体中文、English、日本語、Français、Deutsch、Português、繁體中文）。
+- **浏览器扩展（`apps/extension`）**：网页行内对照翻译（`Alt+T` / Mac `Option+T`）、记住站点自动翻译、GitHub Markdown 与代码文件视图适配、YouTube 双语同步字幕、一键导出 Obsidian Markdown。
+- **Obsidian 插件（`apps/obsidian`）**：桌面端插件（Obsidian 1.11.4+），译文直接保存在 vault 内，显隐开关不重调模型；同语言笔记自动隐藏阅读栏，支持段落级行内重试，按需对 PDF / 图片执行本地 OCR 与翻译。详见 [Obsidian 插件说明](apps/obsidian/README.md)。
 
-## 浏览器扩展
+## 快速开始
 
-1. [直接下载扩展 ZIP](downloads/readacross-extension-chrome.zip?raw=true)，解压得到插件文件夹。
-2. 打开 `chrome://extensions`，启用**开发者模式**，点击**加载已解压的扩展程序**，选择解压后的 `readacross-extension` 文件夹（内含 `manifest.json`）。
-3. 打开扩展弹出窗口，配置模型和目标语言。
+### 浏览器扩展（开箱即用）
 
-- **网页翻译**：行内显示译文、恢复原文，并记住需要自动翻译的网站。快捷键为 `Alt+T`，Mac 上为 `Option+T`。
-- **GitHub 适配**：翻译 README、Markdown 内容和仓库文件视图。
-- **YouTube 双语字幕**：随播放同步显示原字幕和译文，通过 CC 旁的 ReadAcross 按钮开关；视频需要有可用字幕。
-- **Obsidian 导出**：将页面上可见的译文复制或下载为 Markdown，保留来源链接。
+1. [下载扩展 ZIP](downloads/readacross-extension-chrome.zip?raw=true) 并解压。
+2. 打开 `chrome://extensions`，启用**开发者模式**，点击**加载已解压的扩展程序**，选择解压后的 `readacross-extension` 目录。
+3. 打开扩展弹窗，配置模型服务商与目标语言。
 
-![YouTube 播放器中的英文原字幕与中文译文](docs/screenshots/youtube-subtitles.png)
+### 本地开发
 
-## Web 界面截图
-
-**文本、文件与图片输入**
-
-![首页输入方式](docs/screenshots/home.jpg)
-
-**原文与译文对照**
-
-![英文原文与中文译文](docs/screenshots/text-translation.jpg)
-
-**带章节目录的 EPUB 阅读器**
-
-![EPUB 阅读器与目录](docs/screenshots/epub-reader.jpg)
-
-以上 Web 截图使用示例内容，文本双语界面中的译文来自本地演示服务。
-
-## 本地运行
-
-需要 Node.js 20.19+（20.x）或 22.12+，以及 [pnpm](https://pnpm.io/installation)。
+需要 **Node.js 20.19+ / 22.12+** 与 **[pnpm](https://pnpm.io/installation)**。
 
 ```bash
 git clone https://github.com/ang2ang/readacross.git
 cd readacross
 pnpm install
+
+# Web 应用（默认 http://localhost:5173）
 pnpm --filter @readacross/web dev
-```
 
-打开 Vite 输出的地址，通常为 `http://localhost:5173`。在**设置**中选择 OpenAI、DeepSeek、Ollama Cloud、本地模型或托管代理。
-
-托管模式需要配置可用的模型后端。Vite 开发环境默认将 `/api/openai` 转发到 `http://localhost:11434/v1` 的 Ollama 服务。如需远程后端，在 `apps/web/.dev.vars` 中设置 `OLLAMA_PRIVATE_BASE_URL`，然后重启 Vite。
-
-开发浏览器扩展：
-
-```bash
+# 浏览器扩展（加载 apps/extension/build/chrome-mv3-dev）
 pnpm --filter @readacross/extension dev
+
+# Obsidian 插件（构建并安装到指定 vault）
+pnpm --filter @readacross/obsidian build
+node apps/obsidian/scripts/install.mjs --vault /path/to/vault
 ```
 
-打开 `chrome://extensions`，启用**开发者模式**，点击**加载已解压的扩展程序**，选择 `apps/extension/build/chrome-mv3-dev`。重新构建或加载扩展后，刷新网页标签页。
+在**设置**中可配置 OpenAI、DeepSeek、Ollama Cloud、本地模型或托管代理。Vite 开发环境下 `/api/openai` 默认转发至 `http://localhost:11434/v1`（可在 `apps/web/.dev.vars` 中设置 `OLLAMA_PRIVATE_BASE_URL` 覆盖）。
 
-## 使用方法
+## 界面预览
 
-1. 在首页选择界面语言，在**设置**中配置模型和翻译目标语言。
-2. 粘贴文本、上传图片或打开 PDF/EPUB。在文档中点击**翻译**，翻译选中文字或当前页面／视图。
-3. 用**定位原文**核对内容，再**返回阅读位置**继续阅读。通过**导出**复制或下载已完成译文的 Markdown。
+| YouTube 双语字幕 | Web 多种输入方式 |
+| :---: | :---: |
+| ![YouTube 双语字幕](docs/screenshots/youtube-subtitles.jpg) | ![首页输入方式](docs/screenshots/home.jpg) |
 
-文档阅读记录保存在本地；粘贴文本和图片会话为临时内容，请在离开前导出需要的译文。待译文本会发送给所选模型服务或代理。
+| 原文与译文对照 | EPUB 阅读器与目录 |
+| :---: | :---: |
+| ![英文原文与中文译文](docs/screenshots/text-translation.jpg) | ![EPUB 阅读器与目录](docs/screenshots/epub-reader.jpg) |
 
-## 构建与检查
+## 构建与测试
 
 ```bash
+# 构建三端产物
 pnpm --filter @readacross/web build
 pnpm --filter @readacross/extension build
-node --test apps/web/tests/reading.test.cjs apps/web/tests/language.test.cjs apps/extension/tests/youtube.test.cjs
+pnpm --filter @readacross/obsidian build
+
+# 运行单元测试
+node --test apps/web/tests/reading.test.cjs apps/web/tests/language.test.cjs apps/web/tests/local-model.test.cjs
+node --test apps/extension/tests/youtube.test.cjs apps/extension/tests/settings.test.cjs apps/extension/tests/local-model-queue.test.cjs
+pnpm --filter @readacross/obsidian test
 ```
 
-构建产物位于 `apps/web/dist` 和 `apps/extension/build/chrome-mv3-prod`。浏览器验证步骤见 [Web 阅读检查](apps/web/tests/README.md)。
+浏览器与 Obsidian vault 实机验收见 [Web 阅读检查](apps/web/tests/README.md) 与 [Obsidian 插件说明](apps/obsidian/README.md)。
 
 ## 项目结构
 
-- `apps/web`：React 文档阅读器及 Cloudflare Pages API 代理。
-- `apps/extension`：基于 Plasmo 的浏览器扩展。
-- `packages/core`：共用的翻译客户端、提示词和 Markdown 序列化。
-- `functions`：以仓库根目录部署时使用的 Cloudflare Pages API 入口。
+- `apps/web`：React 文档阅读器与 Cloudflare Pages API 代理
+- `apps/extension`：基于 Plasmo 的浏览器扩展
+- `apps/obsidian`：Obsidian 桌面端双语阅读插件
+- `packages/core`：共用翻译客户端、提示词与 Markdown 序列化
+- `functions`：仓库根目录部署时的 Cloudflare Pages API 入口

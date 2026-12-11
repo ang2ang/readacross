@@ -2,90 +2,74 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Read and translate documents, text, images, and webpages with AI.
+AI bilingual reading and translation across **Web**, **Chrome Extension**, and **Obsidian**.
 
-## Features
+## What's included
 
-- **PDF & EPUB** — Chapter/page navigation, PDF links, zoom, and font-size controls.
-- **Text & images** — Paste text or upload images with browser-based OCR.
-- **Bilingual reading** — Translate a selection or current page, compare both versions, and jump back to the source.
-- **Save & export** — Resume local document reading positions and completed translations; export Markdown.
-- **Seven Web interface languages** — 简体中文, English, 日本語, Français, Deutsch, Português, and 繁體中文.
-- **Browser extension** — Inline webpage translation, GitHub content, and YouTube captions when available.
+- **Web Reader (`apps/web`)** — Read PDF/EPUB (TOC, PDF links, zoom/font controls), paste text, or OCR images in the browser. Translate selections or the current view side by side, jump back to the source, resume local reading history, and export Markdown. Supports 7 UI languages (`简体中文`, `English`, `日本語`, `Français`, `Deutsch`, `Português`, `繁體中文`).
+- **Browser Extension (`apps/extension`)** — Inline webpage translation (`Alt+T` / `Option+T`), per-site auto-translate, GitHub Markdown & file views, synchronized YouTube bilingual captions, and one-click Obsidian Markdown export.
+- **Obsidian Plugin (`apps/obsidian`)** — Desktop plugin (Obsidian 1.11.4+) that stores bilingual notes directly in your vault, toggles translation visibility without re-calling models, auto-hides the toolbar for same-language notes, supports inline block retry, and translates PDFs/images on demand with local OCR. See [Obsidian guide](apps/obsidian/README.md).
 
-## Browser extension
+## Quick start
 
-1. [Download the extension ZIP](downloads/readacross-extension-chrome.zip?raw=true) and extract it.
-2. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the extracted `readacross-extension` folder containing `manifest.json`.
-3. Open the extension popup to configure its model and target language.
+### Browser extension (prebuilt)
 
-- **Webpages** — Translate inline, restore originals, and remember sites for automatic translation. Toggle with `Alt+T` (`Option+T` on Mac).
-- **GitHub** — Translate README/Markdown content and repository file views.
-- **YouTube** — Show original captions and translations together, synchronized with playback. Toggle with the ReadAcross button beside CC; the video must have captions.
-- **Obsidian export** — Copy or download visible page translations as Markdown, including the source link.
+1. [Download the Chrome extension ZIP](downloads/readacross-extension-chrome.zip?raw=true) and extract it.
+2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the extracted `readacross-extension` folder.
+3. Configure your provider, model, and target language in the extension popup.
 
-![YouTube player showing original English captions and Chinese translations](docs/screenshots/youtube-subtitles.png)
+### Local development
 
-## Web app screenshots
-
-**Text, file, and image input**
-
-![Home input modes](docs/screenshots/home.jpg)
-
-**Source and translation side by side**
-
-![English source with Chinese translation](docs/screenshots/text-translation.jpg)
-
-**EPUB reading with a table of contents**
-
-![EPUB reader and table of contents](docs/screenshots/epub-reader.jpg)
-
-These Web screenshots use sample content. The bilingual text view uses a local demonstration translation.
-
-## Run locally
-
-Requires Node.js 20.19+ within 20.x, or 22.12+, and [pnpm](https://pnpm.io/installation).
+Requires **Node.js 20.19+ / 22.12+** and **[pnpm](https://pnpm.io/installation)**.
 
 ```bash
 git clone https://github.com/ang2ang/readacross.git
 cd readacross
 pnpm install
+
+# Web app (http://localhost:5173)
 pnpm --filter @readacross/web dev
-```
 
-Open the URL printed by Vite (usually `http://localhost:5173`). Configure a provider in **Settings**: OpenAI, DeepSeek, Ollama Cloud, Local LLM, or the hosted proxy.
-
-Hosted mode needs a configured model backend. During Vite development, `/api/openai` forwards to Ollama at `http://localhost:11434/v1` by default. For a remote upstream, set `OLLAMA_PRIVATE_BASE_URL` in `apps/web/.dev.vars` and restart Vite.
-
-To develop the extension:
-
-```bash
+# Browser extension (load apps/extension/build/chrome-mv3-dev)
 pnpm --filter @readacross/extension dev
+
+# Obsidian plugin (build and install into a vault)
+pnpm --filter @readacross/obsidian build
+node apps/obsidian/scripts/install.mjs --vault /path/to/vault
 ```
 
-In `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `apps/extension/build/chrome-mv3-dev`. Refresh webpage tabs after rebuilding or reloading the extension.
+Configure a model provider in **Settings**: OpenAI, DeepSeek, Ollama Cloud, Local LLM, or the hosted proxy. In Vite dev mode, `/api/openai` proxies to `http://localhost:11434/v1` by default (override via `OLLAMA_PRIVATE_BASE_URL` in `apps/web/.dev.vars`).
 
-## Usage
+## Screenshots
 
-1. Choose an interface language on the home screen; configure the model and translation target in **Settings**.
-2. Paste text, upload images, or open a PDF/EPUB. In a document, click **Translate** to translate a selection or the current page/view.
-3. Use **Locate source** to check the original and **Return to reading** to resume. **Export** copies or downloads completed translations as Markdown.
+| YouTube bilingual captions | Web input modes |
+| :---: | :---: |
+| ![YouTube bilingual captions](docs/screenshots/youtube-subtitles.jpg) | ![Home input modes](docs/screenshots/home.jpg) |
 
-Document reading records are stored locally. Pasted text and image sessions are temporary; export useful translations before leaving. Translation input is sent to the selected provider or proxy.
+| Side-by-side translation | EPUB reader & TOC |
+| :---: | :---: |
+| ![English source with Chinese translation](docs/screenshots/text-translation.jpg) | ![EPUB reader and table of contents](docs/screenshots/epub-reader.jpg) |
 
-## Build & checks
+## Build & test
 
 ```bash
+# Build all apps
 pnpm --filter @readacross/web build
 pnpm --filter @readacross/extension build
-node --test apps/web/tests/reading.test.cjs apps/web/tests/language.test.cjs apps/extension/tests/youtube.test.cjs
+pnpm --filter @readacross/obsidian build
+
+# Run unit tests
+node --test apps/web/tests/reading.test.cjs apps/web/tests/language.test.cjs apps/web/tests/local-model.test.cjs
+node --test apps/extension/tests/youtube.test.cjs apps/extension/tests/settings.test.cjs apps/extension/tests/local-model-queue.test.cjs
+pnpm --filter @readacross/obsidian test
 ```
 
-Build outputs: `apps/web/dist` and `apps/extension/build/chrome-mv3-prod`. See [Web reading checks](apps/web/tests/README.md) for browser verification.
+See [Web reading checks](apps/web/tests/README.md) and [Obsidian guide](apps/obsidian/README.md) for browser and vault verification.
 
 ## Project layout
 
-- `apps/web` — React document reader and Cloudflare Pages API proxies.
-- `apps/extension` — Plasmo browser extension.
-- `packages/core` — Shared translation clients, prompts, and Markdown serialization.
-- `functions` — Cloudflare Pages API entrypoints for repository-root deployment.
+- `apps/web` — React document reader & Cloudflare Pages API proxies
+- `apps/extension` — Plasmo Chrome extension
+- `apps/obsidian` — Obsidian desktop bilingual reading plugin
+- `packages/core` — Shared translation client, prompts, and Markdown serializer
+- `functions` — Cloudflare Pages root-deployment proxy entrypoints
