@@ -14,6 +14,7 @@ export interface TranslationOptions {
     model: string;
     temperature: number;
     systemPrompt: string;
+    targetLanguage?: string;
     signal?: AbortSignal;
     onStream?: (chunk: string) => void;
 }

@@ -128,3 +128,35 @@ test('OpenAI-compatible HTTP errors surface status and error details', async t =
     model: 'deepseek-chat',
   }), /401: Incorrect API key/);
 });
+
+test('TranslateGemma uses canonical single user prompt with zh-Hans and clamped temperature', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ choices: [{ message: { content: '人工智能作为一种资源。' } }] }));
+
+  await translateText('Intelligence as a resource.', {
+    ...options,
+    model: 'translategemma:4b',
+    targetLanguage: '简体中文',
+    temperature: 1.3,
+  });
+
+  const body = JSON.parse(fetch.mock.calls.at(-1).arguments[1].body);
+  assert.equal(body.messages.length, 1);
+  assert.equal(body.messages[0].role, 'user');
+  assert.match(body.messages[0].content, /English \(en\) to Chinese \(Simplified\) \(zh-Hans\) translator/);
+  assert.ok(body.messages[0].content.endsWith('\n\n\nIntelligence as a resource.'));
+  assert.equal(body.temperature, 0.3);
+
+  // Non-TranslateGemma local models keep standard [system, user] messages and temperature.
+  await translateText('Intelligence as a resource.', {
+    ...options,
+    model: 'qwen2.5:7b',
+    targetLanguage: '简体中文',
+    temperature: 1.3,
+  });
+  const qwenBody = JSON.parse(fetch.mock.calls.at(-1).arguments[1].body);
+  assert.equal(qwenBody.messages.length, 2);
+  assert.equal(qwenBody.messages[0].role, 'system');
+  assert.equal(qwenBody.messages[1].role, 'user');
+  assert.equal(qwenBody.temperature, 1.3);
+});

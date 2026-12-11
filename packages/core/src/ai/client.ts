@@ -4,6 +4,114 @@ const REQUEST_TIMEOUT_MS = 45000;
 const LOCAL_REQUEST_TIMEOUT_MS = 120000;
 const STREAM_IDLE_TIMEOUT_MS = 15000;
 
+interface LanguageSpec {
+    name: string;
+    code: string;
+}
+
+const LANGUAGE_SPECS: Array<{ patterns: string[]; spec: LanguageSpec }> = [
+    { patterns: ['简体中文', '中文', 'simplified chinese', 'chinese (simplified)', 'zh-cn', 'zh-hans', 'zh'], spec: { name: 'Chinese (Simplified)', code: 'zh-Hans' } },
+    { patterns: ['繁體中文', '繁体中文', 'traditional chinese', 'chinese (traditional)', 'zh-tw', 'zh-hk', 'zh-hant'], spec: { name: 'Chinese (Traditional)', code: 'zh-Hant' } },
+    { patterns: ['english', 'en', 'en-us', 'en-gb'], spec: { name: 'English', code: 'en' } },
+    { patterns: ['日本語', 'japanese', 'ja'], spec: { name: 'Japanese', code: 'ja' } },
+    { patterns: ['français', 'francais', 'french', 'fr'], spec: { name: 'French', code: 'fr' } },
+    { patterns: ['deutsch', 'german', 'de'], spec: { name: 'German', code: 'de' } },
+    { patterns: ['português', 'portugues', 'portuguese', 'pt', 'pt-br'], spec: { name: 'Portuguese', code: 'pt' } },
+    { patterns: ['español', 'espanol', 'spanish', 'es'], spec: { name: 'Spanish', code: 'es' } },
+    { patterns: ['한국어', 'korean', 'ko'], spec: { name: 'Korean', code: 'ko' } },
+    { patterns: ['русский', 'russian', 'ru'], spec: { name: 'Russian', code: 'ru' } },
+    { patterns: ['italiano', 'italian', 'it'], spec: { name: 'Italian', code: 'it' } },
+];
+
+function isTranslateGemmaModel(model: string): boolean {
+    return /translategemma/i.test(model);
+}
+
+function resolveLanguageSpec(raw?: string): LanguageSpec {
+    const cleaned = (raw || '').trim();
+    if (!cleaned) return { name: 'English', code: 'en' };
+    const lower = cleaned.toLowerCase();
+    for (const entry of LANGUAGE_SPECS) {
+        if (entry.patterns.includes(lower)) return entry.spec;
+    }
+    return { name: cleaned, code: '' };
+}
+
+function extractTargetLanguageFromPrompt(systemPrompt: string): string | undefined {
+    const match = /\binto\s+([^\n.,;:!?]+?)(?=\s*(?:[.,;:\n]|preserving|maintaining|with\s+a\s+focus|IMPORTANT|CRITICAL|STRICT|$))/i.exec(systemPrompt);
+    return match?.[1]?.trim();
+}
+
+function detectSourceLanguage(text: string, targetCode: string): LanguageSpec {
+    const kana = (text.match(/[\u3040-\u30ff]/g) || []).length;
+    const hangul = (text.match(/[\uac00-\ud7af]/g) || []).length;
+    const cyrillic = (text.match(/[\u0400-\u04ff]/g) || []).length;
+    const han = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+    const latin = (text.match(/[A-Za-z\u00c0-\u024f]/g) || []).length;
+
+    if (kana >= 3 || (kana > 0 && kana + han > latin)) {
+        return { name: 'Japanese', code: 'ja' };
+    }
+    if (hangul >= 3 && hangul >= latin * 0.25) {
+        return { name: 'Korean', code: 'ko' };
+    }
+    if (cyrillic >= 4 && cyrillic >= latin * 0.3) {
+        return { name: 'Russian', code: 'ru' };
+    }
+    if (han >= 4 && han >= latin * 0.25) {
+        return targetCode === 'zh-Hans'
+            ? { name: 'Chinese (Traditional)', code: 'zh-Hant' }
+            : { name: 'Chinese (Simplified)', code: 'zh-Hans' };
+    }
+
+    if (targetCode === 'en') {
+        const lower = ` ${text.toLowerCase()} `;
+        if (/\b(der|die|das|und|ist|nicht|ein|eine|mit|für)\b/.test(lower) || /[äöüß]/.test(lower)) {
+            return { name: 'German', code: 'de' };
+        }
+        if (/\b(les|des|une|dans|pour|avec|est|sont|mais|nous)\b/.test(lower) || /[éèêàçôû]/.test(lower)) {
+            return { name: 'French', code: 'fr' };
+        }
+        if (/\b(não|para|com|uma|dos|das|que|por)\b/.test(lower) || /[ãõç]/.test(lower)) {
+            return { name: 'Portuguese', code: 'pt' };
+        }
+        if (/\b(los|las|una|para|con|por|que|del)\b/.test(lower) || /[ñ¿¡]/.test(lower)) {
+            return { name: 'Spanish', code: 'es' };
+        }
+    }
+
+    return { name: 'English', code: 'en' };
+}
+
+function buildMessages(
+    model: string,
+    text: string,
+    systemPrompt: string,
+    targetLanguage?: string
+): Array<{ role: 'system' | 'user'; content: string }> {
+    if (!isTranslateGemmaModel(model)) {
+        return [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: text },
+        ];
+    }
+
+    const target = resolveLanguageSpec(targetLanguage || extractTargetLanguageFromPrompt(systemPrompt));
+    const source = detectSourceLanguage(text, target.code);
+    const sourceTag = source.code ? `${source.name} (${source.code})` : source.name;
+    const targetTag = target.code ? `${target.name} (${target.code})` : target.name;
+    // TranslateGemma expects a single user-turn instruction with two blank lines before the source text.
+    const prompt =
+        `You are a professional ${sourceTag} to ${targetTag} translator. ` +
+        `Your goal is to accurately convey the meaning and nuances of the original ${source.name} text ` +
+        `while adhering to ${target.name} grammar, vocabulary, and cultural sensitivities. ` +
+        `Produce only the ${target.name} translation, without any additional explanations or commentary.\n\n` +
+        `Please translate the following ${source.name} text into ${target.name}:\n\n\n` +
+        text;
+
+    return [{ role: 'user', content: prompt }];
+}
+
 type ChatCompletionResponse = {
     choices?: Array<{
         message?: {
@@ -187,7 +295,9 @@ export const translateText = async (
     text: string,
     options: TranslationOptions
 ): Promise<string> => {
-    const { provider, apiKey, baseUrl, model, temperature, systemPrompt, signal, onStream } = options;
+    const { provider, apiKey, baseUrl, model, temperature, systemPrompt, targetLanguage, signal, onStream } = options;
+    const messages = buildMessages(model, text, systemPrompt, targetLanguage);
+    const effectiveTemperature = isTranslateGemmaModel(model) ? Math.min(temperature, 0.3) : temperature;
 
     const resolvedBaseUrl = resolveBaseUrl(baseUrl);
     const requestController = createRequestController(signal);
@@ -233,21 +343,15 @@ export const translateText = async (
             const requestBody = isOllamaCloud
                 ? {
                     model,
-                    messages: [
-                        { role: 'system', content: systemPrompt },
-                        { role: 'user', content: text },
-                    ],
+                    messages,
                     stream: false,
-                    options: { temperature },
+                    options: { temperature: effectiveTemperature },
                 }
                 : {
                     model,
-                    messages: [
-                        { role: 'system', content: systemPrompt },
-                        { role: 'user', content: text },
-                    ],
+                    messages,
                     stream: false,
-                    temperature,
+                    temperature: effectiveTemperature,
                     think: false,
                 };
 
@@ -324,11 +428,8 @@ export const translateText = async (
             signal: requestController.signal,
             body: JSON.stringify({
                 model,
-                messages: [
-                    { role: 'system', content: systemPrompt },
-                    { role: 'user', content: text },
-                ],
-                temperature,
+                messages,
+                temperature: effectiveTemperature,
                 stream: true,
             }),
         });
