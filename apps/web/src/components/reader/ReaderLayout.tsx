@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { Settings, Minus, Plus, Type, ZoomIn, Home, PlusCircle, Undo2 } from 'lucide-react';
 import { useFileStore } from '../../store/useFileStore';
 import { useReadingStore } from '../../store/useReadingStore';
+import { useTranslationJobStore } from '../../store/useTranslationJobStore';
 import { TranslationShell } from './TranslationShell';
 import { TextViewer } from './TextViewer';
 import { ImageTextViewer } from './ImageTextViewer';
@@ -16,12 +17,38 @@ import { recognizeImageText } from '../../reading/ocr';
 const PDFViewer = lazy(() => import('./PDFViewer').then(module => ({ default: module.PDFViewer })));
 const EpubViewer = lazy(() => import('./EpubViewer').then(module => ({ default: module.EpubViewer })));
 
+function BackgroundProgressBadge({ hidden }: { hidden: boolean }) {
+    const hasFile = useFileStore(state => !!state.file);
+    const revision = useReadingStore(state => state.revision);
+    const jobRevision = useTranslationJobStore(state => state.revision);
+    const jobStatus = useTranslationJobStore(state => state.status);
+    const jobItems = useTranslationJobStore(state => state.items);
+    if (hidden || !hasFile || jobRevision !== revision) return null;
+    if (jobStatus !== 'running' && jobStatus !== 'paused' && jobStatus !== 'extracting') return null;
+    const settled = jobItems.filter(item =>
+        item.status === 'done' || item.status === 'cached' || item.status === 'skipped' || item.status === 'failed'
+    ).length;
+    return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-blue-600 text-white text-[11px] px-1.5 py-0.5 leading-none">
+            {jobStatus === 'running' && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
+            {jobItems.length > 0 ? `${settled}/${jobItems.length}` : '…'}
+        </span>
+    );
+}
+
 export const ReaderLayout: React.FC = () => {
     const { t } = useI18n();
     const { file, fileType, inputMode, pastedText, images, pendingAutoTranslate, canUndo, reset, setPendingAutoTranslate, appendText, appendImage, undo, clearUndo } = useFileStore();
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const [isTranslationOpen, setIsTranslationOpen] = useState(false);
-    const { fontSize, setFontSize, pdfFitWidth, pdfFitPercent, session, returnLocation, locationNotice, goBack } = useReadingStore();
+    const fontSize = useReadingStore(state => state.fontSize);
+    const setFontSize = useReadingStore(state => state.setFontSize);
+    const pdfFitWidth = useReadingStore(state => state.pdfFitWidth);
+    const pdfFitPercent = useReadingStore(state => state.pdfFitPercent);
+    const session = useReadingStore(state => state.session);
+    const returnLocation = useReadingStore(state => state.returnLocation);
+    const locationNotice = useReadingStore(state => state.locationNotice);
+    const goBack = useReadingStore(state => state.goBack);
     const isPdf = fileType === 'pdf';
     const displaySize = isPdf && pdfFitWidth ? pdfFitPercent : fontSize;
     const minSize = isPdf ? 25 : 50;
@@ -212,6 +239,7 @@ export const ReaderLayout: React.FC = () => {
                             <path d="m22 22-5-10-5 10" /><path d="M14 18h6" />
                         </svg>
                         <span className="hidden sm:inline">{t("Translate")}</span>
+                        <BackgroundProgressBadge hidden={isTranslationOpen} />
                     </button>
 
                     {/* Divider */}
@@ -241,7 +269,7 @@ export const ReaderLayout: React.FC = () => {
             {/* Main Content Area with Sidebar */}
             <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
                 {/* Reader Content */}
-                <div id="reader-content" className="flex-1 min-w-0 min-h-0 overflow-hidden bg-slate-100 flex justify-center relative">
+                <div id="reader-content" className="flex-1 min-w-0 min-h-0 overflow-hidden bg-slate-100 flex justify-center relative [contain:layout_paint]">
                     <div className="w-full min-w-0 h-full shadow-sm bg-white">
                         <Suspense fallback={<div className="p-10 text-center text-slate-500">{t("Loading...")}</div>}>
                             {fileType === 'pdf' && <PDFViewer key={session} fontSize={fontSize} />}

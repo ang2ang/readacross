@@ -211,6 +211,56 @@ const chinese: Record<string, string> = {
     'Local records cleared.': '已清除本地记录。',
     'Page {number}': '第 {number} 页',
     'EPUB · Section {number}': 'EPUB · 第 {number} 章',
+    'Translate range': '范围翻译',
+    'Translate page range': '翻译指定页码范围',
+    'Translate chapters': '翻译指定章节',
+    'Runs in the background while you keep reading. Flipping pages will not interrupt it.': '翻译将在后台运行，翻页或继续阅读不会中断进度。',
+    'From page': '起始页',
+    'To page': '结束页',
+    'Custom page range': '自定义页码范围',
+    'Total {total} pages · e.g. 5-10 or 1, 3-5': '共 {total} 页 · 例如 5-10 或 1, 3-5',
+    'This PDF has no readable pages.': '此 PDF 没有可读取的页面。',
+    'Enter page numbers such as 1-5 or 1, 3-5.': '请输入页码，例如 1-5 或 1, 3-5。',
+    'Use page numbers like 1, 1-5, or 1, 3-5.': '请使用类似 1、1-5 或 1, 3-5 的页码格式。',
+    'Page numbers must be between 1 and {total}.': '页码必须在 1 到 {total} 之间。',
+    '{count} page(s) selected': '已选择 {count} 页',
+    '{count} cached (skipped)': '{count} 页已缓存（跳过）',
+    'Start chapter': '起始章节',
+    'End chapter': '结束章节',
+    '{count} chapter(s) selected': '已选择 {count} 个章节',
+    'Current chapter': '当前章节',
+    'Clear': '清空',
+    'Current': '当前',
+    'Local model mode splits long content into smaller chunks for stability.': '本地模型模式会将较长内容自动拆分为更小段落，以提升翻译稳定性。',
+    'Large range selected. Translation runs step by step and can be paused or stopped anytime.': '所选范围较大，翻译将按顺序逐步执行，随时可暂停或停止。',
+    'Start background translation': '开始后台翻译',
+    'Preparing range…': '正在准备范围内容…',
+    'Translating {label} ({done}/{total})': '正在翻译 {label} ({done}/{total})',
+    'Background translating ({done}/{total})': '后台翻译中 ({done}/{total})',
+    'Paused ({done}/{total})': '已暂停 ({done}/{total})',
+    'Stopped ({done}/{total})': '已停止 ({done}/{total})',
+    'Range complete ({done}/{total})': '范围翻译完成 ({done}/{total})',
+    'Pause': '暂停',
+    'Resume': '继续',
+    'Retry failed': '重试失败项',
+    '{count} cached': '{count} 项已缓存',
+    '{count} skipped': '{count} 项已跳过',
+    '{count} failed': '{count} 项失败',
+    'Queued next after current block…': '已优先排队，当前段落完成后立即翻译…',
+    'Sync to reading': '同步到阅读位置',
+    'Range': '范围',
+    'The document is still loading.': '文档仍在加载中。',
+    'No selectable text on this page.': '此页没有可选中的文本。',
+    'Could not extract content for this range.': '无法提取所选范围的内容。',
+    'Continuous range': '连续页码',
+    'Custom pages': '自定义页码',
+    'Total {total} pages': '共 {total} 页',
+    'Enter start and end page numbers.': '请输入起始页和结束页。',
+    'Start page must be less than or equal to end page.': '起始页不能大于结束页。',
+    'Select chapter': '请选择章节',
+    'Custom selection ({count})': '自定义勾选 ({count})',
+    'View results': '查看结果',
+    'View': '查看',
 };
 
 export const translationCatalog: Record<InterfaceLanguage, Record<string, string>> = {
@@ -228,6 +278,8 @@ export function translate(language: InterfaceLanguage, message: string, values: 
     let text = Object.hasOwn(dictionary, message) ? dictionary[message] : message;
     if (language === 'en' && message === '{count} image(s)') text = Number(values.count) === 1 ? '{count} Image' : '{count} Images';
     if (language === 'en' && message === '{count} image(s) selected') text = Number(values.count) === 1 ? '{count} Image Selected' : '{count} Images Selected';
+    if (language === 'en' && message === '{count} page(s) selected') text = Number(values.count) === 1 ? '{count} page selected' : '{count} pages selected';
+    if (language === 'en' && message === '{count} chapter(s) selected') text = Number(values.count) === 1 ? '{count} chapter selected' : '{count} chapters selected';
     return text.replace(/\{(\w+)\}/g, (placeholder, key: string) => Object.hasOwn(values, key) ? String(values[key]) : placeholder);
 }
 

@@ -63,7 +63,7 @@ export function TranslationShell({ open, onClose, children }: { open: boolean; o
     return <>
         {open && drawer && <button tabIndex={-1} aria-label={t("Close translation overlay")} onClick={onClose} className="fixed inset-0 z-30 bg-slate-900/20" />}
         <aside ref={panel} role={drawer ? 'dialog' : undefined} aria-modal={drawer || undefined} aria-label={t("Translation panel")} style={{ display: open ? 'flex' : 'none', width: drawer ? Math.min(384, available) : width }}
-            className={`${drawer ? 'fixed right-0 top-14 bottom-0 z-40' : 'relative h-full shrink-0'} min-w-0 bg-white border-l border-slate-200 shadow-lg`}>
+            className={`${drawer ? 'fixed right-0 top-14 bottom-0 z-40' : 'relative h-full shrink-0'} isolate min-w-0 bg-white border-l border-slate-200 shadow-lg`}>
             <button ref={handle} aria-label={t("Adjust translation width")} aria-haspopup="menu" aria-expanded={menu} title={t("Drag to resize; double-click to reset")}
                 className={`${drawer ? 'hidden' : ''} absolute -left-2 top-0 bottom-0 w-4 z-20 cursor-col-resize touch-none focus-visible:outline-2 focus-visible:outline-blue-500 group`}
                 onPointerDown={event => {

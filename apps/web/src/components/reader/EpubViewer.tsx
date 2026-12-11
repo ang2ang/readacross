@@ -1,5 +1,5 @@
 import { useI18n } from '../../i18n/useI18n';
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { memo, useState, useRef, useEffect, useCallback } from 'react';
 import { EpubView } from 'react-reader';
 import { EpubCFI } from 'epubjs';
 import type { Rendition, Contents, Location } from 'epubjs';
@@ -7,7 +7,8 @@ import { ChevronLeft, ChevronRight, List, X } from 'lucide-react';
 import { useFileStore } from '../../store/useFileStore';
 import { useReadingStore } from '../../store/useReadingStore';
 import { quoteText } from '../../reading/policy';
-import type { ReaderBridge, SourceLocator, SourceSnapshot } from '../../reading/types';
+import { extractDocumentSemanticBlocks, flattenToc, groupSemanticBlocks, rangeForElements, resolveSectionEndAnchor } from '../../reading/epub-extract';
+import type { DocumentOutline, EpubOutlineItem, ExtractedUnit, RangeSelection, ReaderBridge, ReadUnitsOptions, SourceLocator, SourceSnapshot } from '../../reading/types';
 
 interface TocItem { label: string; href: string; subitems?: TocItem[] }
 
@@ -17,12 +18,29 @@ function resizeAt(rendition: Rendition, width: number, height: number, target?: 
     resize.call(rendition, Math.round(width), Math.round(height), target);
 }
 
-export function EpubViewer({ fontSize = 100 }: { fontSize?: number }) {
+const EPUB_OPTIONS = {
+    flow: 'paginated',
+    manager: 'default',
+    allowScriptedContent: true,
+    spread: 'none',
+};
+
+const EPUB_VIEW_STYLES = {
+    viewHolder: {
+        height: '100%',
+        overflow: 'hidden',
+    },
+    view: {
+        height: '100%',
+    },
+};
+
+export const EpubViewer = memo(function EpubViewer({ fontSize = 100 }: { fontSize?: number }) {
     const { t } = useI18n();
     const file = useFileStore(state => state.file);
     const ready = useReadingStore(state => state.ready);
-    const savedPosition = useReadingStore(state => state.document?.position);
     const [location, setLocation] = useState<string | number | null>(null);
+    const [initialLocation, setInitialLocation] = useState<string | number | null>(null);
     const [bookData, setBookData] = useState<ArrayBuffer | null>(null);
     const [toc, setToc] = useState<TocItem[]>([]);
     const [showToc, setShowToc] = useState(false);
@@ -38,10 +56,44 @@ export function EpubViewer({ fontSize = 100 }: { fontSize?: number }) {
     const fontRef = useRef(fontSize);
     const navigationVersion = useRef(0);
     const destination = useRef<{ target: string; section: number; anchor: string | null; cfi: boolean } | null>(null);
+    const outlineRef = useRef<EpubOutlineItem[]>([]);
+    const tocRef = useRef<TocItem[]>([]);
+    const syncOutline = useCallback((rendition: Rendition | null, tocItems: TocItem[]) => {
+        if (!rendition) return;
+        let items = flattenToc(tocItems, href => {
+            const section = rendition.book.spine.get(href);
+            return section ? section.index : null;
+        });
+        if (!items.length) {
+            const spine = rendition.book.spine as unknown as { spineItems?: Array<{ index: number; href: string }> };
+            items = (spine.spineItems || []).map(section => ({
+                id: `spine-${section.index}`,
+                label: `Section ${section.index + 1}`,
+                href: section.href,
+                depth: 0,
+                sectionIndex: section.index,
+                anchorId: null,
+            }));
+        }
+        outlineRef.current = items;
+        useReadingStore.getState().setOutline({
+            type: 'epub',
+            items,
+            currentSection: current.current?.start.index ?? 0,
+        });
+    }, []);
     const cancelNavigation = useCallback(() => {
         navigationVersion.current++;
         destination.current = null;
     }, []);
+    useEffect(() => {
+        if (!ready) return;
+        const pos = useReadingStore.getState().document?.position;
+        const initial = pos?.type === 'epub' ? pos.cfi : 0;
+        const frame = requestAnimationFrame(() => setInitialLocation(prev => prev === null ? initial : prev));
+        return () => cancelAnimationFrame(frame);
+    }, [ready]);
+
     useEffect(() => {
         let cancelled = false;
         if (file) void file.arrayBuffer().then(data => { if (!cancelled) setBookData(data); });
@@ -142,16 +194,35 @@ export function EpubViewer({ fontSize = 100 }: { fontSize?: number }) {
         const rendition = renditionRef.current;
         const version = ++highlightVersion.current;
         if (!rendition) return;
-        if (highlighted.current) rendition.annotations.remove(highlighted.current, 'highlight');
+        if (highlighted.current) {
+            try { rendition.annotations.remove(highlighted.current, 'highlight'); } catch { /* Already detached. */ }
+        }
         highlighted.current = null;
-        if (locator?.type !== 'epub' || !locator.quote) return;
+        if (locator?.type !== 'epub') return;
         try {
-            const range = rendition.getRange(locator.cfi);
-            // getRange only resolves a range in an already displayed chapter. Never navigate on hover.
-            if (!range || quoteText(range.toString()) !== quoteText(locator.quote)) return;
-            if (version !== highlightVersion.current || !active.current) return;
-            rendition.annotations.highlight(locator.cfi, {}, undefined, 'readacross-source', { fill: '#60a5fa', 'fill-opacity': '0.25' });
-            highlighted.current = locator.cfi;
+            let targetCfi: string | null = null;
+            if (locator.quote) {
+                const range = rendition.getRange(locator.cfi);
+                // getRange only resolves a range in an already displayed chapter. Never navigate on hover.
+                if (!range || quoteText(range.toString()) !== quoteText(locator.quote)) return;
+                targetCfi = locator.cfi;
+            } else if (locator.endCfi) {
+                const startRange = rendition.getRange(locator.cfi);
+                const endRange = rendition.getRange(locator.endCfi);
+                if (!startRange || !endRange) return;
+                const doc = startRange.startContainer.ownerDocument;
+                if (!doc || doc !== endRange.endContainer.ownerDocument) return;
+                const contents = (rendition.getContents() as unknown as Contents[]).find(item => item.document === doc);
+                if (!contents) return;
+                const fullRange = doc.createRange();
+                fullRange.setStart(startRange.startContainer, startRange.startOffset);
+                fullRange.setEnd(endRange.endContainer, endRange.endOffset);
+                if (fullRange.collapsed) return;
+                targetCfi = contents.cfiFromRange(fullRange);
+            }
+            if (!targetCfi || version !== highlightVersion.current || !active.current) return;
+            rendition.annotations.highlight(targetCfi, {}, undefined, 'readacross-source', { fill: '#60a5fa', 'fill-opacity': '0.25' });
+            highlighted.current = targetCfi;
         } catch { /* Invalid or unloaded CFI falls back to section navigation. */ }
     };
     const navigate = async (locator: SourceLocator) => {
@@ -208,10 +279,92 @@ export function EpubViewer({ fontSize = 100 }: { fontSize?: number }) {
         }
         return { text: texts.join('\n\n'), locator };
     };
+    const readUnits = async (selection: RangeSelection, options: ReadUnitsOptions): Promise<ExtractedUnit[]> => {
+        const rendition = renditionRef.current;
+        if (!rendition || selection.type !== 'epub') return [];
+        const outline = outlineRef.current;
+        const selectedIds = new Set(selection.itemIds);
+        const units: ExtractedUnit[] = [];
+        const book = rendition.book;
+
+        for (let index = 0; index < outline.length; index++) {
+            const item = outline[index];
+            if (!selectedIds.has(item.id)) continue;
+            if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+            const section = book.spine.get(item.sectionIndex);
+            if (!section) continue;
+
+            const endAnchor = resolveSectionEndAnchor(outline, index, selectedIds);
+            const activeContents = (rendition.getContents() as unknown as Contents[]).find(c => c.sectionIndex === section.index);
+            let doc: Document | null = activeContents?.document ?? null;
+            let loadedOffscreen = false;
+            try {
+                if (!doc) {
+                    if (section.document) {
+                        doc = section.document;
+                    } else {
+                        await section.load(book.load.bind(book));
+                        if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+                        doc = section.document;
+                        loadedOffscreen = true;
+                    }
+                }
+                if (!doc) continue;
+                const rawBlocks = extractDocumentSemanticBlocks(doc, item.anchorId, endAnchor);
+                const chunks = groupSemanticBlocks(rawBlocks, options.targetChars, options.maxChars);
+                if (!chunks.length) {
+                    units.push({
+                        key: `${item.id}-empty`,
+                        label: item.label,
+                        scope: 'chapter',
+                        text: '',
+                        locator: { type: 'epub', cfi: `epubcfi(${section.cfiBase}!/4/2)`, section: section.index },
+                        empty: true,
+                    });
+                    continue;
+                }
+                for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
+                    const chunk = chunks[chunkIndex];
+                    let cfi = `epubcfi(${section.cfiBase}!/4/2)`;
+                    let endCfi: string | undefined;
+                    try {
+                        const range = rangeForElements(doc, chunk.startNode, chunk.endNode);
+                        const startRange = doc.createRange();
+                        startRange.setStart(range.startContainer, range.startOffset);
+                        startRange.collapse(true);
+                        const endRange = doc.createRange();
+                        endRange.setStart(range.endContainer, range.endOffset);
+                        endRange.collapse(true);
+                        cfi = new EpubCFI(startRange, section.cfiBase).toString();
+                        endCfi = new EpubCFI(endRange, section.cfiBase).toString();
+                    } catch { /* Fall back to section base CFI if range serialization fails. */ }
+                    const label = chunks.length === 1 ? item.label : `${item.label} (${chunkIndex + 1}/${chunks.length})`;
+                    units.push({
+                        key: `${item.id}-${chunkIndex}`,
+                        label,
+                        scope: 'chapter',
+                        text: chunk.text,
+                        locator: { type: 'epub', cfi, endCfi, section: section.index },
+                    });
+                }
+            } finally {
+                if (loadedOffscreen) {
+                    const stillDisplayed = (rendition.getContents() as unknown as Contents[]).some(c => c.sectionIndex === section.index);
+                    if (!stillDisplayed) section.unload();
+                }
+            }
+        }
+        return units;
+    };
     const locationChanged = (cfi: string | number) => setLocation(cfi);
-    const tocChanged = (items: TocItem[]) => setToc(items);
+    const tocChanged = (items: TocItem[]) => {
+        tocRef.current = items;
+        setToc(items);
+        syncOutline(renditionRef.current, items);
+    };
     const goToChapter = (href: string) => {
         useReadingStore.getState().userNavigated();
+        void showHighlight(null);
         const version = navigationVersion.current + 1;
         void displayTarget(href, true).catch(() => {
             if (active.current && navigationVersion.current === version) setNavigationError('This EPUB section could not be opened.');
@@ -220,24 +373,27 @@ export function EpubViewer({ fontSize = 100 }: { fontSize?: number }) {
     };
     const handlePrev = () => {
         cancelNavigation(); setNavigationError(null);
+        void showHighlight(null);
         useReadingStore.getState().userNavigated();
         void renditionRef.current?.prev();
     };
     const handleNext = () => {
         cancelNavigation(); setNavigationError(null);
+        void showHighlight(null);
         useReadingStore.getState().userNavigated();
         void renditionRef.current?.next();
     };
     const keydown = (event?: KeyboardEvent) => {
         if (!event) return;
-        if ((event.target as HTMLElement)?.closest('input,textarea,select,button,[role="menu"],[contenteditable="true"]') || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (document.querySelector('dialog[open], [data-reader-modal]') || (event.target as HTMLElement)?.closest('input,textarea,select,button,[role="menu"],[contenteditable="true"]') || event.metaKey || event.ctrlKey || event.altKey) return;
         if (event.key === 'ArrowLeft') { event.preventDefault(); handlePrev(); }
         if (event.key === 'ArrowRight') { event.preventDefault(); handleNext(); }
     };
     const getRendition = (rendition: Rendition) => {
         renditionRef.current = rendition;
         attached.current = false;
-        const initialTarget = savedPosition?.type === 'epub' ? savedPosition.cfi : null;
+        const restoredPosition = useReadingStore.getState().document?.position;
+        const initialTarget = restoredPosition?.type === 'epub' ? restoredPosition.cfi : null;
         const initialVersion = navigationVersion.current;
         if (initialTarget) rendition.once('rendered', () => {
             // The first layout precedes theme overrides. Restore the saved CFI
@@ -261,6 +417,19 @@ export function EpubViewer({ fontSize = 100 }: { fontSize?: number }) {
             if (!active.current || renditionRef.current !== rendition || !destinationReached(value, rendition)) return;
             destination.current = null;
             current.current = value;
+            useReadingStore.getState().setViewport({
+                type: 'epub',
+                cfi: value.start.cfi,
+                endCfi: value.end.cfi,
+                section: value.start.index,
+            });
+            if (outlineRef.current.length) {
+                useReadingStore.getState().setOutline({
+                    type: 'epub',
+                    items: outlineRef.current,
+                    currentSection: value.start.index,
+                });
+            }
             const position = getLocation();
             if (position) useReadingStore.getState().reportPosition(position);
         });
@@ -272,14 +441,30 @@ export function EpubViewer({ fontSize = 100 }: { fontSize?: number }) {
             useReadingStore.getState().setSelection({ text, locator });
         });
         rendition.hooks.content.register((contents: Contents) => {
-            const manual = () => useReadingStore.getState().userNavigated();
+            const manual = () => {
+                useReadingStore.getState().userNavigated();
+                if (highlighted.current) void showHighlight(null);
+            };
             contents.document.addEventListener('wheel', manual, { passive: true });
             contents.document.addEventListener('touchstart', manual, { passive: true });
             contents.document.addEventListener('pointerdown', manual, { passive: true });
         });
-        const bridge: ReaderBridge = { getLocation, readSource, navigate, highlight: locator => { void showHighlight(locator); } };
+        const getOutline = (): DocumentOutline => ({
+            type: 'epub',
+            items: outlineRef.current,
+            currentSection: current.current?.start.index ?? 0,
+        });
+        const bridge: ReaderBridge = {
+            getLocation,
+            readSource,
+            navigate,
+            highlight: locator => { void showHighlight(locator); },
+            getOutline,
+            readUnits,
+        };
         bridgeRef.current = bridge;
         useReadingStore.getState().setBridge(bridge);
+        syncOutline(rendition, tocRef.current);
         useFileStore.getState().setGetPageText(async () => (await bridge.readSource()).text);
     };
     useEffect(() => {
@@ -289,7 +474,11 @@ export function EpubViewer({ fontSize = 100 }: { fontSize?: number }) {
             active.current = false;
             cancelNavigation();
             window.removeEventListener('keydown', keydown);
-            if (useReadingStore.getState().bridge === bridgeRef.current) useReadingStore.getState().setBridge(null);
+            if (useReadingStore.getState().bridge === bridgeRef.current) {
+                useReadingStore.getState().setBridge(null);
+                useReadingStore.getState().setOutline(null);
+                useReadingStore.getState().setViewport(null);
+            }
             useFileStore.getState().setGetPageText(null);
             renditionRef.current = null; attached.current = false;
         };
@@ -312,7 +501,7 @@ export function EpubViewer({ fontSize = 100 }: { fontSize?: number }) {
         return () => cancelAnimationFrame(frame);
     }, [fontSize]);
 
-    if (!bookData || !ready) return <div className="p-10 text-center">{t("Reading file...")}</div>;
+    if (!bookData || !ready || initialLocation === null) return <div className="p-10 text-center">{t("Reading file...")}</div>;
 
     const renderToc = (items: TocItem[], depth = 0): React.ReactNode => <ul className={depth ? 'pl-4 space-y-0.5' : 'space-y-0.5'}>
         {items.map((item, index) => <li key={`${item.href}-${index}`}>
@@ -383,30 +572,17 @@ export function EpubViewer({ fontSize = 100 }: { fontSize?: number }) {
                 <div ref={readerPane} className="flex-1 min-w-0 relative overflow-hidden h-full">
                     <EpubView
                         url={bookData}
-                        location={location ?? (savedPosition?.type === 'epub' ? savedPosition.cfi : 0)}
+                        location={location ?? initialLocation}
                         locationChanged={locationChanged}
                         tocChanged={tocChanged}
                         getRendition={getRendition}
                         handleKeyPress={keydown}
                         loadingView={<div className="absolute inset-0 flex items-center justify-center text-slate-400">{t("Loading...")}</div>}
-                        epubOptions={{
-                            flow: 'paginated',
-                            manager: 'default',
-                            allowScriptedContent: true,
-                            spread: 'none',
-                        }}
-                        epubViewStyles={{
-                            viewHolder: {
-                                height: '100%',
-                                overflow: 'hidden',
-                            },
-                            view: {
-                                height: '100%',
-                            },
-                        }}
+                        epubOptions={EPUB_OPTIONS}
+                        epubViewStyles={EPUB_VIEW_STYLES}
                     />
                 </div>
             </div>
         </div>
     );
-};
+});

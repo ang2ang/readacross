@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { digest } from '../reading/policy';
 import { readingStorage } from '../reading/storage';
-import type { DocumentRecord, ReaderBridge, SaveStatus, SourceLocator, SourceSnapshot, TranslationRecord } from '../reading/types';
+import type { DocumentOutline, DocumentRecord, ReaderBridge, SaveStatus, SourceLocator, SourceSnapshot, TranslationRecord, ViewportRange } from '../reading/types';
 
 interface ReadingState {
     session: number;
@@ -18,6 +18,8 @@ interface ReadingState {
     pdfFitWidth: boolean;
     pdfFitPercent: number;
     bridge: ReaderBridge | null;
+    outline: DocumentOutline | null;
+    viewport: ViewportRange | null;
     selection: SourceSnapshot | null;
     returnLocation: SourceLocator | null;
     locationNotice: string | null;
@@ -25,6 +27,8 @@ interface ReadingState {
     close: () => void;
     refresh: () => Promise<void>;
     setBridge: (bridge: ReaderBridge | null) => void;
+    setOutline: (outline: DocumentOutline | null) => void;
+    setViewport: (viewport: ViewportRange | null) => void;
     setSelection: (selection: SourceSnapshot | null) => void;
     reportPosition: (position: SourceLocator) => void;
     userNavigated: () => void;
@@ -66,13 +70,13 @@ function persistPatch(patch: ReadingPatch) {
 
 export const useReadingStore = create<ReadingState>((set, get) => ({
     session: 0, revision: 0, document: null, entries: [], unsavedEntries: [], ready: false, status: 'unsaved', error: null,
-    recent: [], usage: 0, fontSize: 100, pdfFitWidth: true, pdfFitPercent: 100, bridge: null, selection: null, returnLocation: null, locationNotice: null,
+    recent: [], usage: 0, fontSize: 100, pdfFitWidth: true, pdfFitPercent: 100, bridge: null, outline: null, viewport: null, selection: null, returnLocation: null, locationNotice: null,
     open: async file => {
         flushUpdate();
         const revision = get().revision + 1;
         const session = get().session + 1;
         set({ session, revision, document: null, entries: [], unsavedEntries: [], ready: false,
-            status: 'loading', error: null, fontSize: 100, pdfFitWidth: true, pdfFitPercent: 100, bridge: null, selection: null, returnLocation: null, locationNotice: null });
+            status: 'loading', error: null, fontSize: 100, pdfFitWidth: true, pdfFitPercent: 100, bridge: null, outline: null, viewport: null, selection: null, returnLocation: null, locationNotice: null });
         let fallback: DocumentRecord | undefined;
         try {
             const id = await digest(await file.arrayBuffer());
@@ -105,7 +109,7 @@ export const useReadingStore = create<ReadingState>((set, get) => ({
     close: () => {
         flushUpdate();
         set({ session: get().session + 1, revision: get().revision + 1, document: null, entries: [], unsavedEntries: [], ready: false,
-            status: 'unsaved', error: null, fontSize: 100, pdfFitWidth: true, pdfFitPercent: 100, bridge: null, selection: null, returnLocation: null, locationNotice: null });
+            status: 'unsaved', error: null, fontSize: 100, pdfFitWidth: true, pdfFitPercent: 100, bridge: null, outline: null, viewport: null, selection: null, returnLocation: null, locationNotice: null });
     },
     refresh: async () => {
         const version = ++refreshVersion;
@@ -116,6 +120,8 @@ export const useReadingStore = create<ReadingState>((set, get) => ({
         } catch (error) { if (version === refreshVersion) set({ error: message(error) }); }
     },
     setBridge: bridge => set({ bridge }),
+    setOutline: outline => set({ outline }),
+    setViewport: viewport => set({ viewport }),
     setSelection: selection => set({ selection }),
     reportPosition: position => {
         if (!get().returnLocation) persistPatch({ position });

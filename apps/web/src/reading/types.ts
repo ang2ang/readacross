@@ -9,6 +9,42 @@ export type SourceLocator =
     | { type: 'pdf'; page: number; x?: number; y?: number; anchor?: 'center'; quote?: string; rects?: RelativeRect[] }
     | { type: 'epub'; cfi: string; endCfi?: string; quote?: string; section?: number };
 
+export type ViewportRange =
+    | { type: 'pdf'; page: number }
+    | { type: 'epub'; cfi: string; endCfi: string; section: number };
+
+export interface EpubOutlineItem {
+    id: string;
+    label: string;
+    href: string;
+    depth: number;
+    sectionIndex: number;
+    anchorId: string | null;
+}
+
+export type DocumentOutline =
+    | { type: 'pdf'; totalPages: number; currentPage: number }
+    | { type: 'epub'; items: EpubOutlineItem[]; currentSection: number };
+
+export type RangeSelection =
+    | { type: 'pdf'; pages: number[] }
+    | { type: 'epub'; itemIds: string[] };
+
+export interface ExtractedUnit {
+    key: string;
+    label: string;
+    scope: 'page' | 'chapter';
+    text: string;
+    locator: SourceLocator;
+    empty?: boolean;
+}
+
+export interface ReadUnitsOptions {
+    targetChars: number;
+    maxChars: number;
+    signal?: AbortSignal;
+}
+
 export interface SourceSnapshot {
     text: string;
     locator: SourceLocator;
@@ -19,6 +55,8 @@ export interface ReaderBridge {
     getLocation: () => SourceLocator | null;
     navigate: (locator: SourceLocator) => Promise<'range' | void>;
     highlight: (locator: SourceLocator | null) => void;
+    getOutline?: () => DocumentOutline | null;
+    readUnits?: (selection: RangeSelection, options: ReadUnitsOptions) => Promise<ExtractedUnit[]>;
 }
 
 export interface TranslationSettings {
@@ -37,7 +75,8 @@ export interface TranslationRecord {
     originalText: string;
     translation: string;
     createdAt: string;
-    scope: 'selection' | 'page';
+    scope: 'selection' | 'page' | 'chapter';
+    label?: string;
     locator?: SourceLocator;
     settings: TranslationSettings;
 }

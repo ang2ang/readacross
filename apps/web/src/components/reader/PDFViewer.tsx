@@ -1,5 +1,5 @@
 import { useI18n } from '../../i18n/useI18n';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -8,14 +8,14 @@ import { useReadingStore } from '../../store/useReadingStore';
 import { quoteText } from '../../reading/policy';
 import { PDF_BASE_WIDTH, pdfPageWidth, pdfCenterAnchor, pdfCenterScroll } from '../../reading/pdf-layout';
 import { pdfNamedLinkPage } from '../../reading/pdf-links';
-import type { ReaderBridge, RelativeRect, SourceLocator } from '../../reading/types';
+import type { DocumentOutline, ExtractedUnit, RangeSelection, ReaderBridge, ReadUnitsOptions, RelativeRect, SourceLocator } from '../../reading/types';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 type PDFDocument = Parameters<NonNullable<ComponentProps<typeof Document>['onLoadSuccess']>>[0];
 
-export function PDFViewer({ fontSize = 100 }: { fontSize?: number }) {
+export const PDFViewer = memo(function PDFViewer({ fontSize = 100 }: { fontSize?: number }) {
     const { t } = useI18n();
     const file = useFileStore(state => state.file);
     const ready = useReadingStore(state => state.ready);
@@ -190,6 +190,26 @@ export function PDFViewer({ fontSize = 100 }: { fontSize?: number }) {
     }, []);
     useEffect(() => {
         if (!pdf) return;
+        const getOutline = (): DocumentOutline => ({ type: 'pdf', totalPages: pdf.numPages, currentPage: page.current });
+        const readUnits = async (selection: RangeSelection, options: ReadUnitsOptions): Promise<ExtractedUnit[]> => {
+            if (selection.type !== 'pdf') return [];
+            const units: ExtractedUnit[] = [];
+            for (const targetPage of selection.pages) {
+                if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+                if (targetPage < 1 || targetPage > pdf.numPages) continue;
+                const text = await sourceText(targetPage);
+                if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+                units.push({
+                    key: `pdf-page-${targetPage}`,
+                    label: `Page ${targetPage}`,
+                    scope: 'page',
+                    text,
+                    locator: { type: 'pdf', page: targetPage },
+                    empty: !text.trim(),
+                });
+            }
+            return units;
+        };
         const bridge: ReaderBridge = {
             getLocation,
             readSource: async () => {
@@ -198,16 +218,29 @@ export function PDFViewer({ fontSize = 100 }: { fontSize?: number }) {
             },
             navigate,
             highlight: locator => { void showHighlight(locator); },
+            getOutline,
+            readUnits,
         };
         useReadingStore.getState().setBridge(bridge);
+        useReadingStore.getState().setOutline(getOutline());
+        useReadingStore.getState().setViewport({ type: 'pdf', page: page.current });
         useFileStore.getState().setGetPageText(async () => (await bridge.readSource()).text);
         return () => {
-            if (useReadingStore.getState().bridge === bridge) useReadingStore.getState().setBridge(null);
+            if (useReadingStore.getState().bridge === bridge) {
+                useReadingStore.getState().setBridge(null);
+                useReadingStore.getState().setOutline(null);
+                useReadingStore.getState().setViewport(null);
+            }
             useFileStore.getState().setGetPageText(null);
         };
         // The bridge reads mutable viewer refs; it is registered once per PDF.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [pdf]);
+    useEffect(() => {
+        if (!pdf) return;
+        useReadingStore.getState().setViewport({ type: 'pdf', page: pageNumber });
+        useReadingStore.getState().setOutline({ type: 'pdf', totalPages: pdf.numPages, currentPage: pageNumber });
+    }, [pdf, pageNumber]);
     useEffect(() => {
         if (!ready || !pdf || restored.current) return;
         restored.current = true;
@@ -217,7 +250,7 @@ export function PDFViewer({ fontSize = 100 }: { fontSize?: number }) {
     }, [ready, pdf]);
     useEffect(() => {
         const key = (event: KeyboardEvent) => {
-            if ((event.target as HTMLElement)?.closest('input,textarea,select,button,[role="menu"],[contenteditable="true"]') || event.altKey || event.ctrlKey || event.metaKey) return;
+            if (document.querySelector('dialog[open], [data-reader-modal]') || (event.target as HTMLElement)?.closest('input,textarea,select,button,[role="menu"],[contenteditable="true"]') || event.altKey || event.ctrlKey || event.metaKey) return;
             if (event.key === 'ArrowLeft') { event.preventDefault(); goToPage(page.current - 1); }
             if (event.key === 'ArrowRight') { event.preventDefault(); goToPage(page.current + 1); }
         };
@@ -262,4 +295,4 @@ export function PDFViewer({ fontSize = 100 }: { fontSize?: number }) {
             </div>
         </div>
     </div>;
-}
+});
