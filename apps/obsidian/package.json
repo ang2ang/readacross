@@ -1,0 +1,35 @@
+{
+  "name": "@readacross/obsidian",
+  "version": "0.1.11",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node esbuild.config.mjs --watch",
+    "build": "tsc --noEmit && node esbuild.config.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/test.mjs",
+    "test:vault": "node scripts/smoke.mjs",
+    "test:lifecycle": "node scripts/lifecycle.mjs",
+    "test:install": "node scripts/install-test.mjs",
+    "install:vault": "node scripts/install.mjs",
+    "rollback:vault": "node scripts/install.mjs --rollback"
+  },
+  "dependencies": {
+    "@readacross/core": "workspace:*",
+    "franc-min": "6.2.0",
+    "js-tiktoken": "^1.0.21",
+    "mdast-util-from-markdown": "^2.0.2",
+    "mdast-util-gfm": "^3.1.0",
+    "micromark-extension-gfm": "^3.0.0",
+    "tesseract.js": "7.0.0"
+  },
+  "devDependencies": {
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/state": "^6.5.0",
+    "@codemirror/view": "^6.38.0",
+    "@types/node": "^22.0.0",
+    "esbuild": "0.27.3",
+    "obsidian": "^1.11.4",
+    "typescript": "~5.9.3"
+  }
+}

@@ -1,0 +1,66 @@
+.readacross-toolbar { padding: var(--file-margins, 32px); padding-block: 0; background: var(--background-primary); flex: 0 0 auto; }
+.readacross-toolbar-content { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; column-gap: 12px; row-gap: 6px; width: 100%; max-width: var(--file-line-width, 700px); min-height: 36px; margin-inline: auto; padding-block: 3px; border-bottom: 1px solid var(--background-modifier-border); }
+.readacross-full-width .readacross-toolbar-content { max-width: none; }
+.readacross-toolbar [hidden] { display: none !important; }
+.readacross-toolbar[hidden] { display: none !important; }
+.readacross-toolbar button { font-size: var(--font-ui-smaller); min-height: 26px; padding: 3px 8px; }
+.readacross-toolbar .readacross-translate-action { background: transparent; box-shadow: none; color: var(--text-muted); }
+.readacross-toolbar .readacross-translate-action:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.readacross-toolbar .readacross-settings-action { --icon-size: 16px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 28px; height: 28px; padding: 4px; background: transparent; box-shadow: none; color: var(--text-muted); }
+.readacross-toolbar .readacross-settings-action:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.readacross-sidebar button { font-size: var(--font-ui-small); min-height: 30px; }
+.readacross-visibility { display: flex; align-items: center; gap: 7px; min-height: 28px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.readacross-visibility .checkbox-container { --toggle-s-width: 30px; --toggle-s-thumb-width: 14px; --toggle-s-thumb-height: 14px; --toggle-s-border-width: 2px; flex: 0 0 auto; }
+.readacross-toolbar button:focus-visible, .readacross-sidebar button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.readacross-visibility [role="switch"]:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 3px; }
+.readacross-progress { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.readacross-error-slot:empty { display: none; }
+.readacross-block-error { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; margin: 6px 0 14px; color: var(--text-muted); font: var(--font-ui-smaller)/1.6 var(--font-interface); overflow-wrap: anywhere; }
+.readacross-block-error button { flex: 0 0 auto; min-height: 26px; padding: 2px 8px; font-size: inherit; }
+.readacross-block-error button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.readacross-translations-hidden .callout[data-callout="readacross"] { display: none !important; }
+/* Callouts are the portable storage envelope. In the reader, translations flow
+   with the source rather than repeating a card, icon and title per paragraph. */
+.callout[data-callout="readacross"] { --callout-padding: 0; --callout-content-padding: 0; --readacross-translation-color: color-mix(in srgb, var(--text-normal) 65%, var(--text-accent)); position: relative; overflow: visible; margin: .25em 0 1em; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--text-normal); color: var(--readacross-translation-color); mix-blend-mode: normal; }
+.callout[data-callout="readacross"]::before { content: ""; position: absolute; inset-block: .1em; inset-inline-start: -12px; width: 2px; border-radius: 1px; background: var(--text-accent); background: color-mix(in srgb, var(--text-accent) 55%, transparent); pointer-events: none; }
+.callout[data-callout="readacross"] > .callout-title { display: none; }
+.callout[data-callout="readacross"] > .callout-content { padding: 0; background: transparent; color: inherit; }
+.callout[data-callout="readacross"] > .callout-content > :first-child { margin-top: 0; }
+.callout[data-callout="readacross"] > .callout-content > :last-child { margin-bottom: 0; }
+.callout[data-callout="readacross"] > .callout-content :is(h1,h2,h3,h4,h5,h6) { margin-block: .15em .35em; font-size: inherit; font-weight: 500; line-height: inherit; color: inherit; }
+.readacross-sidebar { padding: 12px; overflow: auto; }
+.readacross-sidebar-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.readacross-sidebar-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.readacross-sidebar-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; color: var(--text-muted); font-size: var(--font-ui-small); }
+.readacross-sidebar-body { overflow-wrap: anywhere; }
+.readacross-source-warning { border-left: 3px solid var(--text-warning); padding-left: 10px; color: var(--text-warning); }
+.readacross-review { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.readacross-review pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; padding: 12px; border: 1px solid var(--background-modifier-border); }
+.readacross-settings { container: readacross-settings / inline-size; }
+.readacross-settings-content { max-width: 720px; margin-inline: auto; padding-block: 8px 24px; }
+.readacross-settings h2 { margin: 0 0 6px; font-size: var(--font-ui-large); }
+.readacross-settings :is(h2,h3) { padding: 0; }
+.readacross-settings-intro, .readacross-settings-note, .readacross-settings-footer { color: var(--text-muted); font-size: var(--font-ui-small); line-height: 1.6; }
+.readacross-settings-intro { margin: 0 0 24px; }
+.readacross-settings-section { margin-block: 24px; }
+.readacross-settings h3 { margin: 0 0 6px; font-size: var(--font-ui-small); font-weight: 600; }
+.readacross-settings .setting-item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 320px); align-items: center; gap: 20px; margin: 0; padding: 14px 0; border: 0; border-bottom: 1px solid var(--background-modifier-border); border-radius: 0; background: transparent; }
+.readacross-settings .setting-item-info { min-width: 0; margin: 0; padding: 0; }
+.readacross-settings .setting-item-name { font-size: var(--font-ui-small); }
+.readacross-settings .setting-item-description { margin-top: 4px; font-size: var(--font-ui-smaller); line-height: 1.5; color: var(--text-muted); }
+.readacross-settings .setting-item-control { min-width: 0; width: 100%; margin: 0; padding: 0; justify-content: flex-start; }
+.readacross-settings .setting-item-control :is(input,select,textarea) { width: 100%; max-width: none; min-width: 0; box-sizing: border-box; font-size: var(--font-ui-small); }
+.readacross-settings .setting-item-control select { appearance: none; text-align: left; text-align-last: left; background-image: none; background-color: var(--background-modifier-form-field, var(--background-primary)); color: var(--text-normal); border: 1px solid var(--background-modifier-border); border-radius: var(--input-radius, 5px); box-shadow: none; padding-inline: 10px 32px; }
+.readacross-settings .setting-item-control:has(select) { position: relative; }
+.readacross-settings .setting-item-control:has(select)::after { content: ""; position: absolute; inset-inline-end: 12px; top: 50%; width: 6px; height: 6px; border-right: 1.5px solid var(--text-muted); border-bottom: 1.5px solid var(--text-muted); transform: translateY(-65%) rotate(45deg); pointer-events: none; }
+.readacross-settings .setting-item-control :is(input,select,textarea):focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.readacross-settings textarea { min-height: 90px; resize: vertical; }
+.readacross-settings [hidden] { display: none !important; }
+.readacross-settings-note { margin: 12px 0; }
+.readacross-settings-advanced { margin-top: 24px; padding-block: 12px; border-block: 1px solid var(--background-modifier-border); }
+.readacross-settings-advanced summary { width: fit-content; cursor: pointer; color: var(--text-muted); font-size: var(--font-ui-small); }
+.readacross-settings-advanced summary:hover { color: var(--text-normal); }
+.readacross-settings-advanced summary:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 4px; }
+.readacross-settings-footer { margin: 16px 0 0; font-size: var(--font-ui-smaller); }
+@container readacross-settings (max-width: 560px) { .readacross-settings .setting-item { grid-template-columns: minmax(0, 1fr); gap: 8px; } }
+@media (max-width: 650px) { .readacross-review { grid-template-columns: 1fr; } }

@@ -1,0 +1,11 @@
+export * from '../src/types';
+export * from '../src/markdown';
+export * from '../src/runner';
+export * from '../src/transport';
+export { documentChanges, refreshEditor, updateEditor, livePreviewExtension } from '../src/editor';
+export { currentFailure } from '../src/block-errors';
+export { matchesTargetLanguage, NoteLanguageCache } from '../src/note-language';
+export { mapReadingLine, ReadingPositions } from '../src/reading';
+export { EditorState, EditorSelection, StateEffect } from '@codemirror/state';
+export { editorInfoField, editorLivePreviewField } from './obsidian-stub';
+export { parsePages, referencedPage, binaryFingerprint, pdfBlocks, LocalOcr } from '../src/attachments';
