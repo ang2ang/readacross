@@ -1,7 +1,7 @@
 import { useI18n } from '../../i18n/useI18n';
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { Loader2, ArrowRight, AlertCircle, RefreshCw, Images } from 'lucide-react';
-import { createWorker } from 'tesseract.js';
+import { recognizeImageText } from '../../reading/ocr';
 import { useFileStore } from '../../store/useFileStore';
 
 interface ImageFile {
@@ -19,7 +19,6 @@ export const ImageInputPanel: React.FC = () => {
     const [error, setError] = useState<string | null>(null);
     const [isDragging, setIsDragging] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const hasAutoExtracted = useRef(false);
 
     const extractFirstImage = useCallback(async (imageUrl: string) => {
         setIsExtracting(true);
@@ -27,19 +26,9 @@ export const ImageInputPanel: React.FC = () => {
         setError(null);
 
         try {
-            const worker = await createWorker('eng+chi_sim+chi_tra', 1, {
-                logger: (m) => {
-                    if (m.status === 'recognizing text') {
-                        setExtractProgress(Math.round(m.progress * 100));
-                    }
-                },
-            });
-
-            const { data: { text } } = await worker.recognize(imageUrl);
-            await worker.terminate();
-
-            if (text.trim()) {
-                setExtractedText(text.trim());
+            const text = await recognizeImageText(imageUrl, 'eng+chi_sim+chi_tra', setExtractProgress);
+            if (text) {
+                setExtractedText(text);
             } else {
                 setError('No text found in the first image. You can still proceed to view all images.');
             }
@@ -69,7 +58,6 @@ export const ImageInputPanel: React.FC = () => {
 
             // Auto OCR first image when it's the first batch
             if (isFirstBatch) {
-                hasAutoExtracted.current = true;
                 setExtractedText(null);
                 // Delay to allow state to update
                 setTimeout(() => {
@@ -140,7 +128,6 @@ export const ImageInputPanel: React.FC = () => {
         setImageFiles([]);
         setExtractedText(null);
         setError(null);
-        hasAutoExtracted.current = false;
     };
 
     const removeImage = (index: number) => {
@@ -148,7 +135,6 @@ export const ImageInputPanel: React.FC = () => {
         setImageFiles(prev => prev.filter((_, i) => i !== index));
         if (index === 0) {
             setExtractedText(null);
-            hasAutoExtracted.current = false;
         }
     };
 

@@ -2,7 +2,7 @@ import { useI18n } from '../../i18n/useI18n';
 import React, { useState } from 'react';
 import { ReadingStorageSettings } from './ReadingStorageSettings';
 import { LANGUAGES } from '../../i18n/languages';
-import { useSettingsStore } from '../../store/useSettingsStore';
+import { useSettingsStore, PROVIDER_DEFAULTS } from '../../store/useSettingsStore';
 import { type PromptStyle, type Provider, type CustomPrompt } from '@readacross/core';
 import { X, Settings, Key, Server, MessageSquare, Languages, Thermometer, Plus, Trash2, Edit2, Check, BookOpen } from 'lucide-react';
 
@@ -145,30 +145,13 @@ const SettingsDialog: React.FC<Pick<SettingsModalProps, 'onClose'>> = ({ onClose
             const keys = { ...d.keys, [d.provider]: d.apiKey };
             const baseUrls = { ...d.baseUrls, [d.provider]: d.baseUrl };
             const models = { ...d.models, [d.provider]: d.model };
-            const defaultBaseUrl = newProvider === 'hosted'
-                ? '/api/openai'
-                : newProvider === 'deepseek'
-                    ? 'https://api.deepseek.com'
-                    : newProvider === 'openai'
-                        ? 'https://api.openai.com/v1'
-                        : newProvider === 'ollama'
-                            ? 'https://ollama.com'
-                            : 'http://localhost:11434/v1';
-            const defaultModel = newProvider === 'hosted'
-                ? 'qwen3.5:9b'
-                : newProvider === 'deepseek'
-                    ? 'deepseek-chat'
-                    : newProvider === 'openai'
-                        ? 'gpt-4o'
-                        : newProvider === 'ollama'
-                            ? 'deepseek-v4-flash'
-                            : 'qwen2.5:7b';
+            const defaults = PROVIDER_DEFAULTS[newProvider] ?? PROVIDER_DEFAULTS.local;
             return {
                 ...d,
                 provider: newProvider,
                 apiKey: keys[newProvider] ?? settings.keys[newProvider] ?? '',
-                baseUrl: baseUrls[newProvider] ?? settings.baseUrls[newProvider] ?? defaultBaseUrl,
-                model: models[newProvider] ?? settings.models[newProvider] ?? defaultModel,
+                baseUrl: baseUrls[newProvider] ?? settings.baseUrls[newProvider] ?? defaults.baseUrl,
+                model: models[newProvider] ?? settings.models[newProvider] ?? defaults.model,
                 keys,
                 baseUrls,
                 models,
@@ -364,7 +347,7 @@ const SettingsDialog: React.FC<Pick<SettingsModalProps, 'onClose'>> = ({ onClose
                             value={draft.model}
                             onChange={(e) => setDraft(d => ({ ...d, model: e.target.value }))}
                             className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                            placeholder={draft.provider === 'hosted' ? 'qwen3.5:9b' : draft.provider === 'deepseek' ? 'deepseek-chat' : draft.provider === 'openai' ? 'gpt-4o' : draft.provider === 'ollama' ? 'deepseek-v4-flash' : 'qwen2.5:7b'}
+                            placeholder={(PROVIDER_DEFAULTS[draft.provider] ?? PROVIDER_DEFAULTS.local).model}
                         />
                     </div>
 

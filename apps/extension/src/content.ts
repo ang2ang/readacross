@@ -1,6 +1,13 @@
 import type { PlasmoCSConfig } from "plasmo"
 import { franc } from "franc-min"
-import { Storage } from "@plasmohq/storage"
+import {
+  createLoadingPlaceholder,
+  injectBlockTranslation,
+  injectErrorIndicator,
+  isPureUrl,
+  reportTranslationProgress,
+  runAlwaysTranslateIfMatched
+} from "./lib/dom-translation"
 
 export const config: PlasmoCSConfig = {
   matches: ["<all_urls>"],
@@ -64,14 +71,7 @@ let mutationObserver: MutationObserver | null = null
 let recoveryInterval: number | null = null
 
 function reportProgress() {
-  try {
-    chrome.runtime.sendMessage({
-      type: "TRANSLATION_PROGRESS",
-      translated: translationState.translated,
-      total: translationState.total,
-      active: translationState.active
-    }).catch(() => { })
-  } catch { }
+  reportTranslationProgress(translationState)
 }
 
 function getTranslationCacheKey(text: string): string {
@@ -137,18 +137,6 @@ function injectTranslationStyles() {
   parent.appendChild(style)
 }
 
-function createLoadingPlaceholder(block: HTMLElement): HTMLElement {
-  const placeholder = document.createElement("span")
-  placeholder.className = "readacross-loading"
-  placeholder.textContent = "Translating..."
-  placeholder.setAttribute("data-readacross-type", "loading")
-  placeholder.style.display = "block"
-
-  block.appendChild(placeholder)
-
-  return placeholder
-}
-
 // Quick extraction for determining if text expanded (no DOM reflows)
 function getBlockTextWithoutTranslation(el: HTMLElement): string {
   let text = '';
@@ -199,21 +187,6 @@ function isPureProperName(text: string): boolean {
   if (/^@[\w_.]+$/.test(t)) return true
   // 1–4 words, each starting with uppercase letter, rest lowercase (incl. accented chars, hyphens, apostrophes)
   return /^[A-ZÀ-Ö][a-zà-öø-ÿ'\-]+(?:\s[A-ZÀ-Ö][a-zà-öø-ÿ'\-]+){0,3}$/.test(t)
-}
-
-/**
- * Returns true if the text is just a URL (e.g., "example.com/page", "https://x.com")
- */
-function isPureUrl(text: string): boolean {
-  // If it has actual spaces or tabs, it's not a single pure URL
-  if (/[ \t]/.test(text.trim())) return false
-
-  // Remove invisible wrapping characters (like zero-width space) and newlines
-  const t = text.replace(/[\r\n\u200B-\u200D\uFEFF]/g, '')
-  if (t.length < 4 || t.length > 200) return false
-
-  // URL pattern: optional http(s)://, domain with dots, 2+ char TLD, optional port, and optional path/ellipsis
-  return /^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(:\d+)?(\/.*|…|\.\.\.)?$/i.test(t)
 }
 
 /**
@@ -339,14 +312,14 @@ async function translateBlock(block: HTMLElement) {
 
   // Check cache first (for instantly restoring recycled DOM nodes)
   if (translationCache.has(normalizedKey)) {
-    injectBlockTranslation(block, translationCache.get(normalizedKey)!)
+    injectBlockTranslation(block, translationCache.get(normalizedKey)!, true)
     translationState.translated++
     reportProgress()
     return
   }
 
   // Create loading shimmer immediately
-  const placeholder = createLoadingPlaceholder(block)
+  const placeholder = createLoadingPlaceholder(block, true)
 
   // Queue the actual API request to prevent dropping sockets on massive pages
   apiQueue.add(block, async () => {
@@ -359,7 +332,7 @@ async function translateBlock(block: HTMLElement) {
 
       if (response?.error) {
         console.warn("ReadAcross Error:", response.error)
-        injectErrorIndicator(block, response.error)
+        injectErrorIndicator(block, response.error, true)
         return
       }
 
@@ -369,7 +342,7 @@ async function translateBlock(block: HTMLElement) {
           translationCache.set(normalizedKey, "[NO_TRANSLATE]")
         } else {
           translationCache.set(normalizedKey, response.result)
-          injectBlockTranslation(block, response.result)
+          injectBlockTranslation(block, response.result, true)
         }
       }
     } catch (err: any) {
@@ -379,7 +352,7 @@ async function translateBlock(block: HTMLElement) {
         return
       }
       console.error("ReadAcross Messaging error:", err)
-      injectErrorIndicator(block, err?.message || "Translation failed")
+      injectErrorIndicator(block, err?.message || "Translation failed", true)
     } finally {
       placeholder.remove()
       if (!signal.aborted) {
@@ -388,40 +361,6 @@ async function translateBlock(block: HTMLElement) {
       }
     }
   })
-}
-
-function injectBlockTranslation(originalBlock: HTMLElement, translatedText: string) {
-  if (translatedText === "[NO_TRANSLATE]") return
-
-  // Check if translation already exists specifically for this block to avoid duplicates
-  if (originalBlock.querySelector(':scope > [data-readacross-type="translation"]')) {
-    return
-  }
-
-  // Clean up any lingering loading placeholders
-  originalBlock.querySelectorAll(':scope > [data-readacross-type="loading"]').forEach(el => el.remove())
-
-  const wrapper = document.createElement("span")
-  wrapper.className = "readacross-translation"
-  wrapper.textContent = translatedText
-  wrapper.setAttribute("data-readacross-type", "translation")
-  wrapper.style.display = "block"
-
-  originalBlock.appendChild(wrapper)
-}
-
-function injectErrorIndicator(originalBlock: HTMLElement, errorMsg: string) {
-  if (originalBlock.querySelector(':scope > [data-readacross-type="error"]')) {
-    return
-  }
-
-  const wrapper = document.createElement("span")
-  wrapper.className = "readacross-error"
-  wrapper.textContent = `⚠ ${errorMsg}`
-  wrapper.setAttribute("data-readacross-type", "error")
-  wrapper.style.display = "block"
-
-  originalBlock.appendChild(wrapper)
 }
 
 function restoreCachedTranslations(root: Node) {
@@ -461,7 +400,7 @@ function restoreCachedTranslations(root: Node) {
           block.querySelectorAll('*').forEach(el => {
             processedBlocks.add(el as HTMLElement)
           })
-          injectBlockTranslation(block, cached)
+          injectBlockTranslation(block, cached, true)
           restoredBlocks.add(block)
         }
       }
@@ -693,7 +632,7 @@ function startPeriodicRecovery() {
         const rawText = getOriginalInnerText(block as HTMLElement)
         const cached = translationCache.get(getTranslationCacheKey(rawText))
         if (cached && cached !== "[NO_TRANSLATE]") {
-          injectBlockTranslation(block as HTMLElement, cached)
+          injectBlockTranslation(block as HTMLElement, cached, true)
         }
       }
     })
@@ -826,20 +765,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 // Inject styles on load
 injectTranslationStyles()
 
-  // Auto-translate if this site is in the always-translate list
-  ; (async () => {
-    if (window.location.hostname.includes("youtube.com") || window.location.hostname.includes("github.com")) return
-    try {
-      const storage = new Storage()
-      const raw = await storage.get<string>("settings_always_translate_sites") ?? "[]"
-      const sites: string[] = JSON.parse(raw)
-      if (sites.includes(window.location.hostname)) {
-        if (document.readyState === "loading") {
-          await new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve, { once: true }))
-        }
-        await enableContinuousTranslation()
-      }
-    } catch (e) {
-      console.warn("ReadAcross: could not read always-translate settings", e)
-    }
-  })()
+// Auto-translate if this site is in the always-translate list
+if (!window.location.hostname.includes("youtube.com") && !window.location.hostname.includes("github.com")) {
+  void runAlwaysTranslateIfMatched(
+    sites => sites.includes(window.location.hostname),
+    enableContinuousTranslation
+  )
+}

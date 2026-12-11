@@ -29,6 +29,7 @@ video/
 # Plasmo / Extension
 .plasmo/
 apps/extension/build/
+*.tsbuildinfo
 
 # Cloudflare Pages local dev secrets
 .dev.vars

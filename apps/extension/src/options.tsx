@@ -1,6 +1,6 @@
-import { useExtensionSettings } from "~hooks/useExtensionSettings"
-import { Settings, Key, Server, MessageSquare, Thermometer, BookOpen } from "lucide-react"
-import type { Provider, PromptStyle } from "@readacross/core"
+import { useExtensionSettings, PROVIDER_DEFAULTS } from "~hooks/useExtensionSettings"
+import { Settings, Key } from "~components/Icons"
+import type { PromptStyle } from "@readacross/core"
 import { AppIcon } from "~components/AppIcon"
 
 import "./options.css"
@@ -120,18 +120,8 @@ function OptionsPage() {
           <input
             id="options-api-key"
             type="password"
-            value={settings.provider === "deepseek" ? settings.deepseekKey : settings.provider === "openai" ? settings.openAiKey : settings.provider === "ollama" ? settings.ollamaKey : settings.localKey}
-            onChange={(e) => {
-              if (settings.provider === "deepseek") {
-                settings.setDeepseekKey(e.target.value)
-              } else if (settings.provider === "openai") {
-                settings.setOpenAiKey(e.target.value)
-              } else if (settings.provider === "ollama") {
-                settings.setOllamaKey(e.target.value)
-              } else {
-                settings.setLocalKey(e.target.value)
-              }
-            }}
+            value={settings.currentApiKey}
+            onChange={(e) => settings.setCurrentApiKey(e.target.value)}
             placeholder={settings.provider === "local" ? "Usually not required for local models" : settings.provider === "ollama" ? "Ollama API key" : "sk-..."}
           />
         </div>
@@ -141,19 +131,9 @@ function OptionsPage() {
           <input
             id="options-base-url"
             type="text"
-            value={settings.provider === "deepseek" ? settings.deepseekBaseUrl : settings.provider === "openai" ? settings.openAiBaseUrl : settings.provider === "ollama" ? settings.ollamaBaseUrl : settings.localBaseUrl}
-            onChange={(e) => {
-              if (settings.provider === "deepseek") {
-                settings.setDeepseekBaseUrl(e.target.value)
-              } else if (settings.provider === "openai") {
-                settings.setOpenAiBaseUrl(e.target.value)
-              } else if (settings.provider === "ollama") {
-                settings.setOllamaBaseUrl(e.target.value)
-              } else {
-                settings.setLocalBaseUrl(e.target.value)
-              }
-            }}
-            placeholder={settings.provider === "deepseek" ? "https://api.deepseek.com" : settings.provider === "openai" ? "https://api.openai.com/v1" : settings.provider === "ollama" ? "https://ollama.com" : "http://localhost:11434/v1"}
+            value={settings.currentBaseUrl}
+            onChange={(e) => settings.setCurrentBaseUrl(e.target.value)}
+            placeholder={PROVIDER_DEFAULTS[settings.provider]?.baseUrl}
           />
         </div>
 

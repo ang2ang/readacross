@@ -1,11 +1,9 @@
 import { useI18n } from '../../i18n/useI18n';
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { Settings, Minus, Plus, Type, ZoomIn, Home, PlusCircle, Undo2 } from 'lucide-react';
 import { useFileStore } from '../../store/useFileStore';
 import { useReadingStore } from '../../store/useReadingStore';
 import { TranslationShell } from './TranslationShell';
-import { PDFViewer } from './PDFViewer';
-import { EpubViewer } from './EpubViewer';
 import { TextViewer } from './TextViewer';
 import { ImageTextViewer } from './ImageTextViewer';
 import { SettingsModal } from '../settings/SettingsModal';
@@ -13,11 +11,14 @@ import { TranslationPanel } from '../translation/TranslationPanel';
 import { FileUploader } from '../upload/FileUploader';
 import { QuickPasteModal } from '../common/QuickPasteModal';
 import { Toast } from '../common/Toast';
-import Tesseract from 'tesseract.js';
+import { recognizeImageText } from '../../reading/ocr';
+
+const PDFViewer = lazy(() => import('./PDFViewer').then(module => ({ default: module.PDFViewer })));
+const EpubViewer = lazy(() => import('./EpubViewer').then(module => ({ default: module.EpubViewer })));
 
 export const ReaderLayout: React.FC = () => {
     const { t } = useI18n();
-    const { file, fileType, inputMode, pastedText, images, pendingAutoTranslate, canUndo, setFile, reset, setPendingAutoTranslate, appendText, appendImage, undo, clearUndo } = useFileStore();
+    const { file, fileType, inputMode, pastedText, images, pendingAutoTranslate, canUndo, reset, setPendingAutoTranslate, appendText, appendImage, undo, clearUndo } = useFileStore();
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const [isTranslationOpen, setIsTranslationOpen] = useState(false);
     const { fontSize, setFontSize, pdfFitWidth, pdfFitPercent, session, returnLocation, locationNotice, goBack } = useReadingStore();
@@ -28,7 +29,6 @@ export const ReaderLayout: React.FC = () => {
     const [shouldAutoTranslate, setShouldAutoTranslate] = useState(false);
     const [isQuickPasteOpen, setIsQuickPasteOpen] = useState(false);
     const [toastMessage, setToastMessage] = useState<string | null>(null);
-    const fileInputRef = useRef<HTMLInputElement>(null);
 
     // Determine if we have content to display
     const hasContent = file || pastedText || images.length > 0;
@@ -77,8 +77,7 @@ export const ReaderLayout: React.FC = () => {
                             const url = URL.createObjectURL(blob);
                             // Run OCR
                             try {
-                                const result = await Tesseract.recognize(url, 'eng+chi_sim');
-                                const extractedText = result.data.text.trim() || null;
+                                const extractedText = await recognizeImageText(url, 'eng+chi_sim') || null;
                                 appendImage({ url, extractedText });
                                 setToastMessage('Image added');
                             } catch {
@@ -99,12 +98,6 @@ export const ReaderLayout: React.FC = () => {
         document.addEventListener('keydown', handleKeyDown);
         return () => document.removeEventListener('keydown', handleKeyDown);
     }, [handleKeyDown]);
-
-    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files && e.target.files[0]) {
-            setFile(e.target.files[0]);
-        }
-    };
 
     const handleTranslateSelection = () => setIsTranslationOpen(true);
 
@@ -158,14 +151,6 @@ export const ReaderLayout: React.FC = () => {
 
     return (
         <div className="h-dvh flex flex-col min-w-0 overflow-hidden">
-            <input
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileChange}
-                accept=".pdf,.epub"
-                className="hidden"
-            />
-
             {/* Header */}
             <header className="h-14 border-b border-slate-200 bg-white flex items-center gap-2 px-2 sm:px-4 justify-between shrink-0 z-50 shadow-sm">
                 <div className="font-semibold text-slate-700 truncate max-w-sm min-w-0 flex items-center gap-2">
@@ -258,8 +243,10 @@ export const ReaderLayout: React.FC = () => {
                 {/* Reader Content */}
                 <div id="reader-content" className="flex-1 min-w-0 min-h-0 overflow-hidden bg-slate-100 flex justify-center relative">
                     <div className="w-full min-w-0 h-full shadow-sm bg-white">
-                        {fileType === 'pdf' && <PDFViewer key={session} fontSize={fontSize} />}
-                        {fileType === 'epub' && <EpubViewer key={session} fontSize={fontSize} />}
+                        <Suspense fallback={<div className="p-10 text-center text-slate-500">{t("Loading...")}</div>}>
+                            {fileType === 'pdf' && <PDFViewer key={session} fontSize={fontSize} />}
+                            {fileType === 'epub' && <EpubViewer key={session} fontSize={fontSize} />}
+                        </Suspense>
                         {inputMode === 'text' && pastedText && <TextViewer fontSize={fontSize} />}
                         {inputMode === 'image' && images.length > 0 && <ImageTextViewer fontSize={fontSize} />}
                     </div>

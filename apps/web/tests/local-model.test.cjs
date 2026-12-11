@@ -84,3 +84,47 @@ test('local models have a longer response deadline than hosted models', async t 
   t.mock.timers.tick(1);
   await local;
 });
+
+test('OpenAI-compatible providers stream SSE deltas across chunk boundaries', async t => {
+  const encoder = new TextEncoder();
+  const chunks = [
+    'data: {"choices":[{"delta":{"content":"你"}}]}\n\n',
+    'data: {"choices":[{"delta":',
+    '{"content":"好"}}]}\n\ndata: [DONE]\n\n',
+  ];
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+
+  const streamed = [];
+  const result = await translateText('Hello', {
+    ...options,
+    provider: 'openai',
+    apiKey: 'sk-test',
+    baseUrl: 'https://api.openai.com/v1/',
+    model: 'gpt-4o',
+    onStream: chunk => streamed.push(chunk),
+  });
+
+  assert.equal(result, '你好');
+  assert.deepEqual(streamed, ['你', '好']);
+  const [url, request] = fetch.mock.calls.at(-1).arguments;
+  assert.equal(url, 'https://api.openai.com/v1/chat/completions');
+  assert.equal(request.headers.Authorization, 'Bearer sk-test');
+  assert.equal(JSON.parse(request.body).stream, true);
+});
+
+test('OpenAI-compatible HTTP errors surface status and error details', async t => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: { message: 'Incorrect API key' } }, { status: 401 }));
+  await assert.rejects(translateText('Hello', {
+    ...options,
+    provider: 'deepseek',
+    apiKey: 'bad',
+    baseUrl: 'https://api.deepseek.com',
+    model: 'deepseek-chat',
+  }), /401: Incorrect API key/);
+});

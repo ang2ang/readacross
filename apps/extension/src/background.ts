@@ -1,6 +1,6 @@
 import { translateText, buildSystemPrompt } from "@readacross/core"
 import { Storage } from "@plasmohq/storage"
-import { STORAGE_KEYS, DEFAULT_HOSTED_BASE_URL } from "./hooks/useExtensionSettings"
+import { STORAGE_KEYS, PROVIDER_DEFAULTS } from "./hooks/useExtensionSettings"
 import type { Provider, PromptStyle } from "@readacross/core"
 
 const storage = new Storage()
@@ -211,31 +211,32 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 async function getSettings() {
   const selection = await storage.getMany<string>([STORAGE_KEYS.PROVIDER, STORAGE_KEYS.MODEL])
   const provider = selection[STORAGE_KEYS.PROVIDER] as Provider || "hosted"
-  const apiKey = provider === "hosted"
-    ? ""
+  const apiKeyStorageKey = provider === "deepseek"
+    ? STORAGE_KEYS.API_KEY_DEEPSEEK
+    : provider === "openai"
+      ? STORAGE_KEYS.API_KEY_OPENAI
+      : provider === "ollama"
+        ? STORAGE_KEYS.API_KEY_OLLAMA
+        : STORAGE_KEYS.API_KEY_LOCAL
+  const baseUrlStorageKey = provider === "hosted"
+    ? STORAGE_KEYS.BASE_URL_HOSTED
     : provider === "deepseek"
-      ? await storage.get<string>(STORAGE_KEYS.API_KEY_DEEPSEEK)
+      ? STORAGE_KEYS.BASE_URL_DEEPSEEK
       : provider === "openai"
-        ? await storage.get<string>(STORAGE_KEYS.API_KEY_OPENAI)
+        ? STORAGE_KEYS.BASE_URL_OPENAI
         : provider === "ollama"
-          ? await storage.get<string>(STORAGE_KEYS.API_KEY_OLLAMA)
-          : await storage.get<string>(STORAGE_KEYS.API_KEY_LOCAL)
-  const baseUrl = provider === "hosted"
-    ? await storage.get<string>(STORAGE_KEYS.BASE_URL_HOSTED) || DEFAULT_HOSTED_BASE_URL
-    : provider === "deepseek"
-      ? await storage.get<string>(STORAGE_KEYS.BASE_URL_DEEPSEEK) || "https://api.deepseek.com"
-      : provider === "openai"
-        ? await storage.get<string>(STORAGE_KEYS.BASE_URL_OPENAI) || "https://api.openai.com/v1"
-        : provider === "ollama"
-          ? await storage.get<string>(STORAGE_KEYS.BASE_URL_OLLAMA) || "https://ollama.com"
-          : await storage.get<string>(STORAGE_KEYS.BASE_URL_LOCAL) || "http://localhost:11434/v1"
+          ? STORAGE_KEYS.BASE_URL_OLLAMA
+          : STORAGE_KEYS.BASE_URL_LOCAL
+
+  const defaults = PROVIDER_DEFAULTS?.[provider] ?? PROVIDER_DEFAULTS?.local
+  const apiKey = provider === "hosted" ? "" : await storage.get<string>(apiKeyStorageKey)
+  const baseUrl = await storage.get<string>(baseUrlStorageKey) || defaults?.baseUrl || ""
   const style = await storage.get<PromptStyle>(STORAGE_KEYS.PROMPT_STYLE) || "General"
   const targetLang = await storage.get<string>(STORAGE_KEYS.TARGET_LANG) || "简体中文"
   const customModel = selection[STORAGE_KEYS.MODEL] || ""
   const temperature = await storage.get<number>(STORAGE_KEYS.TEMPERATURE) ?? 0.3
 
-  const defaultModel = provider === "hosted" ? "qwen3.5:9b" : provider === "deepseek" ? "deepseek-chat" : provider === "openai" ? "gpt-4o-mini" : provider === "ollama" ? "deepseek-v4-flash" : "qwen2.5:7b"
-  const model = customModel || defaultModel
+  const model = customModel || defaults?.model || ""
 
   return { provider, apiKey, baseUrl, style, targetLang, model, temperature }
 }

@@ -8,6 +8,14 @@ let providerChangeTail: Promise<unknown> = Promise.resolve()
 // Default hosted proxy URL — change this to your deployed site
 export const DEFAULT_HOSTED_BASE_URL = "https://readacross.pages.dev/api/openai"
 
+export const PROVIDER_DEFAULTS: Record<Provider, { baseUrl: string; model: string }> = {
+  hosted: { baseUrl: DEFAULT_HOSTED_BASE_URL, model: "qwen3.5:9b" },
+  deepseek: { baseUrl: "https://api.deepseek.com", model: "deepseek-chat" },
+  openai: { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  ollama: { baseUrl: "https://ollama.com", model: "deepseek-v4-flash" },
+  local: { baseUrl: "http://localhost:11434/v1", model: "qwen2.5:7b" }
+}
+
 export const STORAGE_KEYS = {
   PROVIDER: "settings_provider",
   API_KEY_OPENAI: "settings_api_key_openai",
@@ -33,11 +41,11 @@ export function useExtensionSettings() {
   const [deepseekKey, setDeepseekKey] = useStorage<string>(STORAGE_KEYS.API_KEY_DEEPSEEK, "")
   const [localKey, setLocalKey] = useStorage<string>(STORAGE_KEYS.API_KEY_LOCAL, "")
   const [ollamaKey, setOllamaKey] = useStorage<string>(STORAGE_KEYS.API_KEY_OLLAMA, "")
-  const [openAiBaseUrl, setOpenAiBaseUrl] = useStorage<string>(STORAGE_KEYS.BASE_URL_OPENAI, "https://api.openai.com/v1")
-  const [deepseekBaseUrl, setDeepseekBaseUrl] = useStorage<string>(STORAGE_KEYS.BASE_URL_DEEPSEEK, "https://api.deepseek.com")
-  const [localBaseUrl, setLocalBaseUrl] = useStorage<string>(STORAGE_KEYS.BASE_URL_LOCAL, "http://localhost:11434/v1")
-  const [ollamaBaseUrl, setOllamaBaseUrl] = useStorage<string>(STORAGE_KEYS.BASE_URL_OLLAMA, "https://ollama.com")
-  const [hostedBaseUrl, setHostedBaseUrl] = useStorage<string>(STORAGE_KEYS.BASE_URL_HOSTED, DEFAULT_HOSTED_BASE_URL)
+  const [openAiBaseUrl, setOpenAiBaseUrl] = useStorage<string>(STORAGE_KEYS.BASE_URL_OPENAI, PROVIDER_DEFAULTS.openai.baseUrl)
+  const [deepseekBaseUrl, setDeepseekBaseUrl] = useStorage<string>(STORAGE_KEYS.BASE_URL_DEEPSEEK, PROVIDER_DEFAULTS.deepseek.baseUrl)
+  const [localBaseUrl, setLocalBaseUrl] = useStorage<string>(STORAGE_KEYS.BASE_URL_LOCAL, PROVIDER_DEFAULTS.local.baseUrl)
+  const [ollamaBaseUrl, setOllamaBaseUrl] = useStorage<string>(STORAGE_KEYS.BASE_URL_OLLAMA, PROVIDER_DEFAULTS.ollama.baseUrl)
+  const [hostedBaseUrl, setHostedBaseUrl] = useStorage<string>(STORAGE_KEYS.BASE_URL_HOSTED, PROVIDER_DEFAULTS.hosted.baseUrl)
   const [model, setModel] = useStorage<string>(STORAGE_KEYS.MODEL, "")
   const [promptStyle, setPromptStyle] = useStorage<PromptStyle>(STORAGE_KEYS.PROMPT_STYLE, "General")
   const [targetLang, setTargetLang] = useStorage<string>(STORAGE_KEYS.TARGET_LANG, "简体中文")
@@ -64,8 +72,23 @@ export function useExtensionSettings() {
 
   const apiKey = provider === "hosted" ? "" : provider === "deepseek" ? deepseekKey : provider === "openai" ? openAiKey : provider === "ollama" ? ollamaKey : localKey
   const baseUrl = provider === "hosted" ? hostedBaseUrl : provider === "deepseek" ? deepseekBaseUrl : provider === "openai" ? openAiBaseUrl : provider === "ollama" ? ollamaBaseUrl : localBaseUrl
-  const defaultModel = provider === "hosted" ? "qwen3.5:9b" : provider === "deepseek" ? "deepseek-chat" : provider === "openai" ? "gpt-4o-mini" : provider === "ollama" ? "deepseek-v4-flash" : "qwen2.5:7b"
+  const defaultModel = PROVIDER_DEFAULTS[provider]?.model ?? PROVIDER_DEFAULTS.local.model
   const effectiveModel = model || defaultModel
+
+  function setCurrentApiKey(value: string) {
+    if (provider === "deepseek") setDeepseekKey(value)
+    else if (provider === "openai") setOpenAiKey(value)
+    else if (provider === "ollama") setOllamaKey(value)
+    else if (provider === "local") setLocalKey(value)
+  }
+
+  function setCurrentBaseUrl(value: string) {
+    if (provider === "deepseek") setDeepseekBaseUrl(value)
+    else if (provider === "openai") setOpenAiBaseUrl(value)
+    else if (provider === "ollama") setOllamaBaseUrl(value)
+    else if (provider === "hosted") setHostedBaseUrl(value)
+    else setLocalBaseUrl(value)
+  }
 
   function setProvider(nextProvider: Provider) {
     const change = providerChangeTail.then(async () => {
@@ -108,6 +131,8 @@ export function useExtensionSettings() {
     // Computed values
     currentApiKey: apiKey,
     currentBaseUrl: baseUrl,
+    setCurrentApiKey,
+    setCurrentBaseUrl,
     defaultModel,
     effectiveModel
   }

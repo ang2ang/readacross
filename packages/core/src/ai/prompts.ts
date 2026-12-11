@@ -1,4 +1,4 @@
-import type { PromptStyle } from '../types';
+import type { PromptStyle } from '../types/index.js';
 
 export const buildSystemPrompt = (
     style: PromptStyle,

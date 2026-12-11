@@ -1,7 +1,7 @@
 import { useI18n } from '../../i18n/useI18n';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Loader2, Upload } from 'lucide-react';
-import { createWorker } from 'tesseract.js';
+import { recognizeImageText } from '../../reading/ocr';
 import { useFileStore } from '../../store/useFileStore';
 
 interface ImageTextViewerProps {
@@ -51,19 +51,9 @@ export const ImageTextViewer: React.FC<ImageTextViewerProps> = ({ fontSize }) =>
         setExtractProgress(0);
 
         try {
-            const worker = await createWorker('eng+chi_sim+chi_tra', 1, {
-                logger: (m) => {
-                    if (m.status === 'recognizing text') {
-                        setExtractProgress(Math.round(m.progress * 100));
-                    }
-                },
-            });
-
-            const { data: { text } } = await worker.recognize(currentImage.url);
-            await worker.terminate();
-
-            if (text.trim()) {
-                updateImageText(currentImageIndex, text.trim());
+            const text = await recognizeImageText(currentImage.url, 'eng+chi_sim+chi_tra', setExtractProgress);
+            if (text) {
+                updateImageText(currentImageIndex, text);
                 setPendingAutoTranslate(true);  // Trigger auto-translate
             }
         } catch (err) {

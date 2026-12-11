@@ -1,7 +1,7 @@
 import { useI18n } from '../../i18n/useI18n';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { X, Type, ImageIcon, Clipboard, Loader2 } from 'lucide-react';
-import Tesseract from 'tesseract.js';
+import { recognizeImageText } from '../../reading/ocr';
 
 interface QuickPasteModalProps {
     isOpen: boolean;
@@ -24,7 +24,6 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
     const [isProcessing, setIsProcessing] = useState(false);
     const [ocrProgress, setOcrProgress] = useState(0);
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const dropZoneRef = useRef<HTMLDivElement>(null);
 
     // Handle paste event for image mode
     useEffect(() => {
@@ -93,14 +92,7 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
             setIsProcessing(true);
             try {
                 // Run OCR
-                const result = await Tesseract.recognize(imageUrl, 'eng+chi_sim', {
-                    logger: (m) => {
-                        if (m.status === 'recognizing text') {
-                            setOcrProgress(Math.round(m.progress * 100));
-                        }
-                    }
-                });
-                const extractedText = result.data.text.trim() || null;
+                const extractedText = await recognizeImageText(imageUrl, 'eng+chi_sim', setOcrProgress) || null;
                 onPasteImage(imageUrl, extractedText);
                 resetAndClose();
             } catch (err) {
@@ -177,7 +169,6 @@ export const QuickPasteModal: React.FC<QuickPasteModalProps> = ({
                                 </div>
                             ) : (
                                 <div
-                                    ref={dropZoneRef}
                                     onClick={() => fileInputRef.current?.click()}
                                     className="h-40 border-2 border-dashed border-slate-300 rounded-lg flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-blue-400 hover:bg-blue-50/50 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500"
                                     tabIndex={0}

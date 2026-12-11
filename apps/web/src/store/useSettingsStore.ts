@@ -7,7 +7,7 @@ import type { InterfaceLanguage } from '../i18n/languages';
 // ---------------------------------------------------------------------------
 // Default values for each provider
 // ---------------------------------------------------------------------------
-const PROVIDER_DEFAULTS: Record<Provider, { baseUrl: string; model: string }> = {
+export const PROVIDER_DEFAULTS: Record<Provider, { baseUrl: string; model: string }> = {
     hosted:   { baseUrl: '/api/openai',              model: 'qwen3.5:9b' },
     deepseek: { baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' },
     openai:   { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o' },

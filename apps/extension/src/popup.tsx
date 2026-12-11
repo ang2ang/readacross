@@ -1,17 +1,11 @@
 import { useState, useEffect, useCallback } from "react"
-import { useExtensionSettings } from "~hooks/useExtensionSettings"
-import { ToggleLeft, ToggleRight, Languages, Thermometer, Key, Server, MessageSquare, BookOpen, FileText, Copy, Download } from "lucide-react"
+import { useExtensionSettings, PROVIDER_DEFAULTS } from "~hooks/useExtensionSettings"
+import { ToggleLeft, ToggleRight, Languages, Thermometer, Key, Server, MessageSquare, BookOpen, FileText, Copy, Download } from "~components/Icons"
 import { buildObsidianNote } from "@readacross/core"
 import type { Provider, PromptStyle } from "@readacross/core"
 import { AppIcon } from "~components/AppIcon"
 
 import "./popup.css"
-
-type ObsidianPageNote = {
-  markdown: string
-  fileName: string
-  defaultPath: string
-}
 
 type VisibleTranslationCollection = {
   pageTitle?: string
@@ -349,18 +343,8 @@ function IndexPopup() {
               <input
                 id="popup-api-key"
                 type="password"
-                value={settings.provider === "deepseek" ? settings.deepseekKey : settings.provider === "openai" ? settings.openAiKey : settings.provider === "ollama" ? settings.ollamaKey : settings.localKey}
-                onChange={(e) => {
-                  if (settings.provider === "deepseek") {
-                    settings.setDeepseekKey(e.target.value)
-                  } else if (settings.provider === "openai") {
-                    settings.setOpenAiKey(e.target.value)
-                  } else if (settings.provider === "ollama") {
-                    settings.setOllamaKey(e.target.value)
-                  } else {
-                    settings.setLocalKey(e.target.value)
-                  }
-                }}
+                value={settings.currentApiKey}
+                onChange={(e) => settings.setCurrentApiKey(e.target.value)}
                 placeholder={settings.provider === "local" ? "Leave blank for local Ollama" : settings.provider === "ollama" ? "Ollama API key" : "sk-..."}
               />
             </div>
@@ -373,19 +357,9 @@ function IndexPopup() {
               <input
                 id="popup-base-url"
                 type="text"
-                value={settings.provider === "deepseek" ? settings.deepseekBaseUrl : settings.provider === "openai" ? settings.openAiBaseUrl : settings.provider === "ollama" ? settings.ollamaBaseUrl : settings.localBaseUrl}
-                onChange={(e) => {
-                  if (settings.provider === "deepseek") {
-                    settings.setDeepseekBaseUrl(e.target.value)
-                  } else if (settings.provider === "openai") {
-                    settings.setOpenAiBaseUrl(e.target.value)
-                  } else if (settings.provider === "ollama") {
-                    settings.setOllamaBaseUrl(e.target.value)
-                  } else {
-                    settings.setLocalBaseUrl(e.target.value)
-                  }
-                }}
-                placeholder={settings.provider === "deepseek" ? "https://api.deepseek.com" : settings.provider === "openai" ? "https://api.openai.com/v1" : settings.provider === "ollama" ? "https://ollama.com" : "http://localhost:11434/v1"}
+                value={settings.currentBaseUrl}
+                onChange={(e) => settings.setCurrentBaseUrl(e.target.value)}
+                placeholder={PROVIDER_DEFAULTS[settings.provider]?.baseUrl}
               />
             </div>
           )}

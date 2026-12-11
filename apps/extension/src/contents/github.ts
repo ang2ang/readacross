@@ -1,5 +1,12 @@
 import type { PlasmoCSConfig } from "plasmo"
-import { Storage } from "@plasmohq/storage"
+import {
+  createLoadingPlaceholder,
+  injectBlockTranslation,
+  injectErrorIndicator,
+  isPureUrl,
+  reportTranslationProgress,
+  runAlwaysTranslateIfMatched
+} from "../lib/dom-translation"
 
 export const config: PlasmoCSConfig = {
   matches: ["https://github.com/*"]
@@ -51,19 +58,7 @@ let mutationObserver: MutationObserver | null = null
 let recoveryInterval: number | null = null
 
 function reportProgress() {
-  try {
-    chrome.runtime.sendMessage({
-      type: "TRANSLATION_PROGRESS",
-      translated: translationState.translated,
-      total: translationState.total,
-      active: translationState.active
-    }).catch((e) => {
-      // Ignore "Receiving end does not exist" and context invalidated errors
-      if (!e?.message?.includes("Receiving end does not exist") && !e?.message?.includes("context invalidated")) {
-        console.debug("Progress report failed", e)
-      }
-    })
-  } catch { }
+  reportTranslationProgress(translationState)
 }
 
 // Inject global styles for loading indicators
@@ -123,16 +118,6 @@ function injectTranslationStyles() {
   document.head.appendChild(style)
 }
 
-function createLoadingPlaceholder(block: HTMLElement): HTMLElement {
-  const placeholder = document.createElement("span")
-  placeholder.className = "readacross-loading"
-  placeholder.textContent = "Translating..."
-  placeholder.setAttribute("data-readacross-type", "loading")
-
-  block.appendChild(placeholder)
-  return placeholder
-}
-
 // Precise extraction that preserves \n natively
 function getOriginalInnerText(el: HTMLElement): string {
   const wrappers = el.querySelectorAll<HTMLElement>(':scope > [data-readacross-type]');
@@ -153,16 +138,6 @@ function getOriginalInnerText(el: HTMLElement): string {
   });
 
   return text.trim();
-}
-
-/**
- * Returns true if the text is just a URL
- */
-function isPureUrl(text: string): boolean {
-  if (/[ \t]/.test(text.trim())) return false
-  const t = text.replace(/[\r\n\u200B-\u200D\uFEFF]/g, '')
-  if (t.length < 4 || t.length > 200) return false
-  return /^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(:\d+)?(\/.*|…|\.\.\.)?$/i.test(t)
 }
 
 /**
@@ -254,34 +229,6 @@ async function translateBlock(block: HTMLElement) {
       reportProgress()
     }
   })
-}
-
-function injectBlockTranslation(originalBlock: HTMLElement, translatedText: string) {
-  if (translatedText === "[NO_TRANSLATE]") return
-
-  if (originalBlock.querySelector(':scope > [data-readacross-type="translation"]')) {
-    return
-  }
-
-  originalBlock.querySelectorAll(':scope > [data-readacross-type="loading"]').forEach(el => el.remove())
-
-  const wrapper = document.createElement("span")
-  wrapper.className = "readacross-translation"
-  wrapper.textContent = translatedText
-  wrapper.setAttribute("data-readacross-type", "translation")
-
-  originalBlock.appendChild(wrapper)
-}
-
-function injectErrorIndicator(originalBlock: HTMLElement, errorMsg: string) {
-  if (originalBlock.querySelector(':scope > [data-readacross-type="error"]')) {
-    return
-  }
-  const wrapper = document.createElement("span")
-  wrapper.className = "readacross-error"
-  wrapper.textContent = `⚠ ${errorMsg}`
-  wrapper.setAttribute("data-readacross-type", "error")
-  originalBlock.appendChild(wrapper)
 }
 
 // -----------------------------------------------------------------------------
@@ -447,18 +394,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
 injectTranslationStyles()
 
-;(async () => {
-  try {
-    const storage = new Storage()
-    const raw = await storage.get<string>("settings_always_translate_sites") ?? "[]"
-    const sites: string[] = JSON.parse(raw)
-    if (sites.includes("github.com") || sites.includes(window.location.hostname)) {
-      if (document.readyState === "loading") {
-        await new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve, { once: true }))
-      }
-      await enableContinuousTranslation()
-    }
-  } catch (e) {
-    console.warn("ReadAcross: could not read always-translate settings", e)
-  }
-})()
+void runAlwaysTranslateIfMatched(
+  sites => sites.includes("github.com") || sites.includes(window.location.hostname),
+  enableContinuousTranslation
+)

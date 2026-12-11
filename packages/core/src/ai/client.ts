@@ -1,4 +1,3 @@
-import OpenAI from 'openai';
 import type { TranslationOptions } from '../types/index.js';
 
 const REQUEST_TIMEOUT_MS = 45000;
@@ -10,6 +9,9 @@ type ChatCompletionResponse = {
         message?: {
             content?: unknown;
         };
+        delta?: {
+            content?: unknown;
+        };
     }>;
     message?: {
         content?: unknown;
@@ -18,6 +20,19 @@ type ChatCompletionResponse = {
         message?: string;
     } | string;
 };
+
+function resolveChatCompletionsEndpoint(resolvedBaseUrl: string): string {
+    const endpoint = new URL(resolvedBaseUrl);
+    let path = endpoint.pathname.replace(/\/+$/, '');
+
+    if (!/\/chat\/completions$/i.test(path)) {
+        path += '/chat/completions';
+    }
+
+    endpoint.pathname = path;
+    endpoint.hash = '';
+    return endpoint.href;
+}
 
 function resolveLocalChatEndpoint(baseUrl: string, resolvedBaseUrl: string): string {
     const endpoint = new URL(resolvedBaseUrl);
@@ -51,7 +66,8 @@ function isCrossOriginBrowserRequest(resolvedBaseUrl: string): boolean {
 function normalizeProviderError(
     error: unknown,
     resolvedBaseUrl: string,
-    abortReason?: unknown
+    abortReason?: unknown,
+    isOllamaProvider = false
 ): Error {
     if (!(error instanceof Error)) {
         return new Error(String(error));
@@ -71,7 +87,7 @@ function normalizeProviderError(
             reasonText.includes('timeout')
         ) {
             return new Error(
-                `The translation request timed out while waiting for the Ollama response from ${new URL(resolvedBaseUrl).origin}.`
+                `The translation request timed out while waiting for the ${isOllamaProvider ? 'Ollama ' : ''}response from ${new URL(resolvedBaseUrl).origin}.`
             );
         }
     }
@@ -145,9 +161,6 @@ function createRequestController(signal?: AbortSignal): {
 
 /**
  * Resolve a potentially relative baseUrl to an absolute URL.
- * The OpenAI SDK internally calls `new URL(path, baseURL)` which requires
- * an absolute URL as the base — a relative path like '/api/openai' will
- * throw "Failed to construct 'URL': Invalid URL".
  */
 function resolveBaseUrl(baseUrl: string | undefined): string {
     if (!baseUrl) {
@@ -156,17 +169,14 @@ function resolveBaseUrl(baseUrl: string | undefined): string {
 
     const normalizedBaseUrl = baseUrl.trim();
 
-    // Already an absolute URL (http:// or https://) — use as-is
     if (/^https?:\/\//i.test(normalizedBaseUrl)) {
         return normalizedBaseUrl;
     }
 
-    // Relative path (e.g. '/api/openai') — prepend current origin in browser environments
     if (typeof window !== 'undefined' && window.location?.origin) {
         return `${window.location.origin}${normalizedBaseUrl.startsWith('/') ? '' : '/'}${normalizedBaseUrl}`;
     }
 
-    // Not in a browser and not absolute — cannot resolve
     throw new Error(
         `Cannot resolve relative baseUrl "${normalizedBaseUrl}" — no window.location.origin available. ` +
         'Use an absolute URL (e.g. https://example.com/api/openai).'
@@ -210,16 +220,14 @@ export const translateText = async (
             if (isOllamaCloud) {
                 const isDefaultOllamaUrl = /^https?:\/\/(www\.)?ollama\.com\/?$/i.test(resolvedBaseUrl.replace(/\/+$/, ''));
                 if (isDefaultOllamaUrl && typeof window !== 'undefined') {
-                    // Web app: use server-side proxy to bypass CORS
                     chatEndpoint = '/api/ollama/chat';
                 } else {
-                    // Extension or custom Ollama URL: call directly
                     chatEndpoint = `${resolvedBaseUrl.replace(/\/+$/, '')}/api/chat`;
                 }
             } else if (provider === 'local') {
                 chatEndpoint = resolveLocalChatEndpoint(baseUrl, resolvedBaseUrl);
             } else {
-                chatEndpoint = `${resolvedBaseUrl.replace(/\/+$/, '')}/chat/completions`;
+                chatEndpoint = resolveChatCompletionsEndpoint(resolvedBaseUrl);
             }
 
             const requestBody = isOllamaCloud
@@ -281,7 +289,7 @@ export const translateText = async (
             onStream?.(fullTranslation);
             return fullTranslation;
         } catch (error) {
-            throw normalizeProviderError(error, resolvedBaseUrl, requestController.signal.reason);
+            throw normalizeProviderError(error, resolvedBaseUrl, requestController.signal.reason, true);
         } finally {
             if (requestTimeoutId) {
                 clearTimeout(requestTimeoutId);
@@ -289,12 +297,6 @@ export const translateText = async (
             requestController.cleanup();
         }
     }
-
-    const client = new OpenAI({
-        apiKey: apiKey || 'dummy-key',
-        baseURL: resolvedBaseUrl,
-        dangerouslyAllowBrowser: true, // Needed for frontend usage (web or extension popup)
-    });
 
     let fullTranslation = '';
 
@@ -307,38 +309,128 @@ export const translateText = async (
         }, STREAM_IDLE_TIMEOUT_MS);
     };
 
-    const requestOptions = { signal: requestController.signal };
-    const requestBody = {
-        model,
-        messages: [
-            { role: 'system' as const, content: systemPrompt },
-            { role: 'user' as const, content: text }
-        ],
-        temperature,
-    };
+    const chatEndpoint = resolveChatCompletionsEndpoint(resolvedBaseUrl);
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    let finished = false;
 
     try {
-        const response = await client.chat.completions.create(
-            { ...requestBody, stream: true },
-            requestOptions
-        );
-        resetStreamIdleTimeout();
+        const response = await fetch(chatEndpoint, {
+            method: 'POST',
+            headers: {
+                'Accept': 'text/event-stream',
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${apiKey || 'dummy-key'}`,
+            },
+            signal: requestController.signal,
+            body: JSON.stringify({
+                model,
+                messages: [
+                    { role: 'system', content: systemPrompt },
+                    { role: 'user', content: text },
+                ],
+                temperature,
+                stream: true,
+            }),
+        });
 
-        for await (const chunk of response) {
+        if (!response.ok) {
+            const responseText = await response.text();
+            const details = parseErrorText(responseText);
+            throw new Error(`Translation API returned ${response.status}${details ? `: ${details}` : ''}`);
+        }
+
+        const contentType = response.headers.get('content-type') || '';
+        if (contentType.includes('application/json') || !response.body) {
+            const responseText = await response.text();
+            const parsed = JSON.parse(responseText) as ChatCompletionResponse;
+            const content = extractTextContent(parsed.choices?.[0]?.message?.content);
+            if (content) {
+                onStream?.(content);
+                fullTranslation = content;
+            }
+            return fullTranslation;
+        }
+
+        resetStreamIdleTimeout();
+        reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+
+        const processLine = (rawLine: string): boolean => {
+            const line = rawLine.trim();
+            if (!line || !line.startsWith('data:')) {
+                return false;
+            }
+            const payload = line.slice(5).trim();
+            if (!payload) {
+                return false;
+            }
+            if (payload === '[DONE]') {
+                return true;
+            }
+
+            let parsed: ChatCompletionResponse;
+            try {
+                parsed = JSON.parse(payload) as ChatCompletionResponse;
+            } catch {
+                return false;
+            }
+
+            if (parsed.error) {
+                const message = typeof parsed.error === 'string'
+                    ? parsed.error
+                    : parsed.error.message || 'Translation stream error';
+                throw new Error(message);
+            }
+
+            const content = extractTextContent(parsed.choices?.[0]?.delta?.content);
+            if (content) {
+                onStream?.(content);
+                fullTranslation += content;
+            }
+            return false;
+        };
+
+        while (!finished) {
+            const { value, done } = await reader.read();
             if (requestController.signal.aborted) {
                 throw new DOMException('Aborted', 'AbortError');
             }
+            if (done) {
+                break;
+            }
 
             resetStreamIdleTimeout();
-            const content = chunk.choices[0]?.delta?.content || '';
-            if (content && onStream) {
-                onStream(content);
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() ?? '';
+
+            for (const line of lines) {
+                if (processLine(line)) {
+                    finished = true;
+                    break;
+                }
             }
-            fullTranslation += content;
+        }
+
+        if (!finished) {
+            buffer += decoder.decode();
+            for (const line of buffer.split(/\r?\n/)) {
+                if (processLine(line)) {
+                    break;
+                }
+            }
         }
     } catch (error) {
-        throw normalizeProviderError(error, resolvedBaseUrl, requestController.signal.reason);
+        throw normalizeProviderError(error, resolvedBaseUrl, requestController.signal.reason, false);
     } finally {
+        if (reader) {
+            if (requestController.signal.aborted || finished) {
+                void reader.cancel().catch(() => {});
+            } else {
+                reader.releaseLock();
+            }
+        }
         if (requestTimeoutId) {
             clearTimeout(requestTimeoutId);
         }

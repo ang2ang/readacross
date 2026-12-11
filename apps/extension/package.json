@@ -12,14 +12,10 @@
         "fix-icons": "node fix-icons.js"
     },
     "dependencies": {
-        "@plasmohq/messaging": "^0.6.2",
         "@plasmohq/storage": "^1.13.0",
         "@readacross/core": "workspace:*",
         "franc-min": "^6.2.0",
-        "htmlparser2": "^10.1.0",
-        "lucide-react": "^0.562.0",
         "plasmo": "^0.89.4",
-        "posthtml-parser": "^0.12.1",
         "react": "^18.3.1",
         "react-dom": "^18.3.1"
     },

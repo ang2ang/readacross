@@ -276,37 +276,6 @@ h1 {
   background: white;
 }
 
-/* Provider toggle */
-.provider-toggle {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-
-.provider-btn {
-  padding: 8px;
-  border: 1.5px solid #e2e8f0;
-  border-radius: 8px;
-  background: #f8fafc;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  transition: all 0.15s;
-  color: #64748b;
-}
-
-.provider-btn:hover {
-  border-color: #c4b5fd;
-  background: #faf5ff;
-}
-
-.provider-btn.active {
-  border-color: #8b5cf6;
-  background: #f5f3ff;
-  color: #7c3aed;
-  font-weight: 600;
-}
-
 /* Temperature slider */
 .temp-row {
   display: flex;
