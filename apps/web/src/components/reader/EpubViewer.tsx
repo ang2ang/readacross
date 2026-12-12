@@ -1,5 +1,5 @@
 import { useI18n } from '../../i18n/useI18n';
-import { memo, useState, useRef, useEffect, useCallback } from 'react';
+import { memo, useMemo, useState, useRef, useEffect, useCallback } from 'react';
 import { EpubView } from 'react-reader';
 import { EpubCFI } from 'epubjs';
 import type { Rendition, Contents, Location } from 'epubjs';
@@ -40,7 +40,11 @@ export const EpubViewer = memo(function EpubViewer({ fontSize = 100 }: { fontSiz
     const file = useFileStore(state => state.file);
     const ready = useReadingStore(state => state.ready);
     const [location, setLocation] = useState<string | number | null>(null);
-    const [initialLocation, setInitialLocation] = useState<string | number | null>(null);
+    const initialLocation = useMemo(() => {
+        if (!ready) return null;
+        const pos = useReadingStore.getState().document?.position;
+        return pos?.type === 'epub' ? pos.cfi : 0;
+    }, [ready]);
     const [bookData, setBookData] = useState<ArrayBuffer | null>(null);
     const [toc, setToc] = useState<TocItem[]>([]);
     const [showToc, setShowToc] = useState(false);
@@ -87,22 +91,15 @@ export const EpubViewer = memo(function EpubViewer({ fontSize = 100 }: { fontSiz
         destination.current = null;
     }, []);
     useEffect(() => {
-        if (!ready) return;
-        const pos = useReadingStore.getState().document?.position;
-        const initial = pos?.type === 'epub' ? pos.cfi : 0;
-        const frame = requestAnimationFrame(() => setInitialLocation(prev => prev === null ? initial : prev));
-        return () => cancelAnimationFrame(frame);
-    }, [ready]);
-
-    useEffect(() => {
         let cancelled = false;
         if (file) void file.arrayBuffer().then(data => { if (!cancelled) setBookData(data); });
         return () => { cancelled = true; };
     }, [file]);
 
+    const viewerMounted = Boolean(bookData && ready && initialLocation !== null);
     useEffect(() => {
         const pane = readerPane.current;
-        if (!pane) return;
+        if (!viewerMounted || !pane) return;
         let previous = '';
         const observer = new ResizeObserver(entries => {
             const { width, height } = entries[0].contentRect;
@@ -116,7 +113,7 @@ export const EpubViewer = memo(function EpubViewer({ fontSize = 100 }: { fontSiz
         });
         observer.observe(pane);
         return () => observer.disconnect();
-    }, [bookData, ready]);
+    }, [viewerMounted]);
 
     const getLocation = (): SourceLocator | null => {
         const value = current.current?.start;
