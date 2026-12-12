@@ -251,5 +251,6 @@ export default {
     "Select chapter": "Selecionar capítulo",
     "Custom selection ({count})": "Seleção personalizada ({count})",
     "View results": "Ver resultados",
-    "View": "Ver"
+    "View": "Ver",
+    "Bring your own API key (BYOK) or local model · Translations are stored locally in your browser": "BYOK (sua própria chave de API ou modelo local) · As traduções ficam salvas localmente no navegador"
 };

@@ -251,5 +251,6 @@ export default {
     "Select chapter": "章を選択",
     "Custom selection ({count})": "カスタム選択 ({count})",
     "View results": "結果を見る",
-    "View": "見る"
+    "View": "見る",
+    "Bring your own API key (BYOK) or local model · Translations are stored locally in your browser": "BYOK（ご自身の API キーまたはローカルモデル）が必要 · 翻訳はブラウザにローカル保存されます"
 };

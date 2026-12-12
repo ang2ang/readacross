@@ -11,6 +11,7 @@ const chinese: Record<string, string> = {
     'Interface language': '界面语言',
     'Settings': '设置',
     'Upload a file, paste text, or paste an image to translate': '上传文件、粘贴文本或图片，开始翻译',
+    'Bring your own API key (BYOK) or local model · Translations are stored locally in your browser': '需自带 API Key（BYOK）或本地模型 · 翻译记录仅保存在本地浏览器',
     'Paste Text': '粘贴文本',
     'Upload File': '上传文件',
     'Paste Image': '粘贴图片',

@@ -79,6 +79,9 @@ export const FileUploader: React.FC = () => {
             <div className="text-center mt-8 mb-8">
                 <h1 className="text-3xl font-bold text-slate-800 mb-2">ReadAcross</h1>
                 <p className="text-slate-500">{t("Upload a file, paste text, or paste an image to translate")}</p>
+                <p className="mt-1.5 text-xs text-slate-400">
+                    {t("Bring your own API key (BYOK) or local model · Translations are stored locally in your browser")}
+                </p>
             </div>
 
             <InputModeSelector activeMode={activeMode} onModeChange={setActiveMode} />

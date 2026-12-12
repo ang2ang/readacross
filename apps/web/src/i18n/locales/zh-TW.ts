@@ -251,5 +251,6 @@ export default {
     "Select chapter": "請選擇章節",
     "Custom selection ({count})": "自訂勾選 ({count})",
     "View results": "查看結果",
-    "View": "查看"
+    "View": "查看",
+    "Bring your own API key (BYOK) or local model · Translations are stored locally in your browser": "需自備 API Key（BYOK）或本機模型 · 翻譯紀錄僅儲存在本機瀏覽器"
 };
