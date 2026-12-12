@@ -152,6 +152,17 @@ export const FileUploader: React.FC = () => {
 
             <RecentReading />
 
+            <footer className="mt-auto pt-10 pb-2 text-center">
+                <a
+                    href="https://github.com/ang2ang/readacross"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs text-slate-400 hover:text-slate-600 transition-colors"
+                >
+                    GitHub
+                </a>
+            </footer>
+
             {/* Settings Modal */}
             <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
         </div>
