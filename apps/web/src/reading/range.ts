@@ -59,3 +59,25 @@ export function formatPageRange(pages: number[]): string {
     parts.push(start === prev ? String(start) : `${start}-${prev}`);
     return parts.join(', ');
 }
+
+/**
+ * Resolve the next inclusive [start, end] index range when a user changes either
+ * the start or end chapter selector. Preserves the other bound only when it remains
+ * ordered with the newly chosen value; otherwise collapses to [value, value].
+ */
+export function resolveChapterRangeSelection(
+    currentIndices: number[],
+    changed: 'start' | 'end',
+    value: number
+): [number, number] {
+    const isContiguous = currentIndices.length > 0
+        && currentIndices.every((idx, i) => idx === currentIndices[0] + i);
+    if (!isContiguous) return [value, value];
+
+    const currentStart = currentIndices[0];
+    const currentEnd = currentIndices[currentIndices.length - 1];
+    if (changed === 'start') {
+        return currentEnd >= value ? [value, currentEnd] : [value, value];
+    }
+    return currentStart <= value ? [currentStart, value] : [value, value];
+}

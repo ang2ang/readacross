@@ -11,7 +11,7 @@ const {
   splitTextIntoChunks,
   translationKey,
 } = policy;
-const { parsePageRange, formatPageRange, PageRangeError } = loadSource()('../src/reading/range.ts');
+const { parsePageRange, formatPageRange, PageRangeError, resolveChapterRangeSelection } = loadSource()('../src/reading/range.ts');
 const { flattenToc, resolveSectionEndAnchor, groupSemanticBlocks } = loadSource()('../src/reading/epub-extract.ts');
 const { buildReadingMarkdown } = loadSource()('../src/reading/markdown.ts');
 
@@ -41,6 +41,22 @@ test('parsePageRange rejects invalid inputs with structured PageRangeError keys'
     () => parsePageRange('0-2', 10),
     err => err instanceof PageRangeError && err.key === 'Page numbers must be between 1 and {total}.'
   );
+});
+
+test('resolveChapterRangeSelection respects the changed bound instead of swapping start and end', () => {
+  // Default 15-15 -> changing start to 19 moves range to 19-19 (NOT 15-19)
+  assert.deepEqual(resolveChapterRangeSelection([15], 'start', 19), [19, 19]);
+  // Existing 15-22 -> narrowing start to 19 preserves valid end -> 19-22
+  assert.deepEqual(resolveChapterRangeSelection([15, 16, 17, 18, 19, 20, 21, 22], 'start', 19), [19, 22]);
+  // Default 15-15 -> moving start earlier to 12 keeps valid end -> 12-15
+  assert.deepEqual(resolveChapterRangeSelection([15], 'start', 12), [12, 15]);
+  // Default 15-15 -> changing end to 19 expands to 15-19
+  assert.deepEqual(resolveChapterRangeSelection([15], 'end', 19), [15, 19]);
+  // Existing 15-19 -> changing end earlier to 10 collapses to 10-10 (NOT 10-15)
+  assert.deepEqual(resolveChapterRangeSelection([15, 16, 17, 18, 19], 'end', 10), [10, 10]);
+  // Non-contiguous or empty -> collapses to [value, value]
+  assert.deepEqual(resolveChapterRangeSelection([2, 5], 'start', 8), [8, 8]);
+  assert.deepEqual(resolveChapterRangeSelection([], 'end', 4), [4, 4]);
 });
 
 // ---------- Adaptive model chunking ----------

@@ -3,7 +3,7 @@ import { Layers, X, AlertCircle } from 'lucide-react';
 import { useI18n } from '../../i18n/useI18n';
 import { useReadingStore } from '../../store/useReadingStore';
 import { useSettingsStore } from '../../store/useSettingsStore';
-import { formatPageRange, PageRangeError, parsePageRange } from '../../reading/range';
+import { formatPageRange, PageRangeError, parsePageRange, resolveChapterRangeSelection } from '../../reading/range';
 import type { DocumentOutline, RangeSelection } from '../../reading/types';
 
 interface RangeTranslateModalProps {
@@ -333,10 +333,8 @@ function RangeTranslateDialog({
                                             onChange={e => {
                                                 const nextStart = Number(e.target.value);
                                                 if (!Number.isInteger(nextStart)) return;
-                                                const nextEnd = epubSelection.isContiguous
-                                                    ? epubSelection.indices[epubSelection.indices.length - 1]
-                                                    : nextStart;
-                                                applyEpubRange(nextStart, nextEnd);
+                                                const [start, end] = resolveChapterRangeSelection(epubSelection.indices, 'start', nextStart);
+                                                applyEpubRange(start, end);
                                             }}
                                             className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-700"
                                         >
@@ -360,10 +358,8 @@ function RangeTranslateDialog({
                                             onChange={e => {
                                                 const nextEnd = Number(e.target.value);
                                                 if (!Number.isInteger(nextEnd)) return;
-                                                const nextStart = epubSelection.isContiguous
-                                                    ? epubSelection.indices[0]
-                                                    : nextEnd;
-                                                applyEpubRange(nextStart, nextEnd);
+                                                const [start, end] = resolveChapterRangeSelection(epubSelection.indices, 'end', nextEnd);
+                                                applyEpubRange(start, end);
                                             }}
                                             className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-lg bg-white text-slate-700"
                                         >
