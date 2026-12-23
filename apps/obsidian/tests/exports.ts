@@ -2,6 +2,7 @@ export * from '../src/types';
 export * from '../src/markdown';
 export * from '../src/runner';
 export * from '../src/transport';
+export * from '../src/store';
 export { documentChanges, refreshEditor, updateEditor, livePreviewExtension } from '../src/editor';
 export { currentFailure } from '../src/block-errors';
 export { matchesTargetLanguage, NoteLanguageCache } from '../src/note-language';

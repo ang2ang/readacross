@@ -2,18 +2,43 @@ import { requestUrl } from 'obsidian';
 import { TranslationError } from './runner';
 import type { ModelSettings, TranslationTransport } from './types';
 
+export function isLocalEndpoint(baseUrl: string): boolean {
+  try {
+    const { hostname } = new URL(baseUrl);
+    return hostname === 'localhost'
+      || hostname === '127.0.0.1'
+      || hostname === '0.0.0.0'
+      || hostname === '::1'
+      || hostname === '[::1]'
+      || hostname.endsWith('.local');
+  } catch {
+    return false;
+  }
+}
+
 export function completionEndpoint(baseUrl: string): string {
   let url: URL;
   try { url = new URL(baseUrl); } catch { throw new TranslationError('请填写绝对地址的 OpenAI 兼容接口。', 'permanent'); }
   if (!['https:', 'http:'].includes(url.protocol)) throw new TranslationError('接口仅支持 HTTP 或 HTTPS。', 'permanent');
   let path = url.pathname.replace(/\/+$/, '');
-  // Ollama's website root is commonly copied from its cloud setup page. Its
-  // OpenAI-compatible API lives under /v1; custom gateways retain their paths.
-  if (url.hostname === 'ollama.com' && !path) path = '/v1';
+  // Ollama's cloud root and local Ollama default port (11434) serve their
+  // OpenAI-compatible API under /v1; custom gateways retain their paths.
+  const isLocalOllama = isLocalEndpoint(baseUrl) && url.port === '11434';
+  if ((url.hostname === 'ollama.com' || isLocalOllama) && !path) path = '/v1';
   if (!/\/chat\/completions$/i.test(path)) path += '/chat/completions';
   url.pathname = path;
   url.hash = '';
   return url.href;
+}
+
+/** Strip thinking tags and accidental outer code fences from LLM outputs. */
+export function cleanModelOutput(raw: string, originalHasFence = false): string {
+  let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  if (!originalHasFence) {
+    const fenced = /^```(?:markdown|md|text|txt)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(text);
+    if (fenced) text = fenced[1].trim();
+  }
+  return text;
 }
 
 function httpMessage(status: number, detail: string): string {
@@ -31,13 +56,16 @@ export class ObsidianTransport implements TranslationTransport {
   constructor(private settings: ModelSettings, private apiKey: string) { this.apiKey = apiKey.trim(); }
   async request(text: string, system: string, outputTokens: number): Promise<string> {
     const endpoint = completionEndpoint(this.settings.baseUrl);
+    // Local models (especially 14B–32B or reasoning models) can take longer
+    // per block than cloud APIs; avoid premature timeouts while still bounded.
+    const timeoutMs = isLocalEndpoint(this.settings.baseUrl) ? 180_000 : 90_000;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const response = await Promise.race([
         requestUrl({ url: endpoint, method: 'POST', throw: false, headers: {
           'Content-Type': 'application/json', ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}),
         }, body: JSON.stringify({ model: this.settings.model, messages: [{ role: 'system', content: system }, { role: 'user', content: text }], temperature: this.settings.temperature, max_tokens: outputTokens, stream: false }) }),
-        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TranslationError('翻译请求超时；迟到结果不会保存。', 'temporary')), 45000); }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TranslationError('翻译请求超时；迟到结果不会保存。', 'temporary')), timeoutMs); }),
       ]);
       let data: { error?: string | { message?: string }; choices?: Array<{ finish_reason?: string; message?: { content?: string } }> } | null = {};
       try { data = JSON.parse(response.text); }
@@ -54,10 +82,12 @@ export class ObsidianTransport implements TranslationTransport {
         throw new TranslationError(httpMessage(response.status, message).slice(0, 600), kind, Number.isFinite(retryAfter) ? retryAfter : 0);
       }
       const choice = data?.choices?.[0];
-      if (choice?.finish_reason === 'length') throw new TranslationError('模型输出达到上限，正在缩小内容重试。', 'truncated');
-      if (choice?.finish_reason !== 'stop') throw new TranslationError(`模型未正常完成：${choice?.finish_reason || '缺少完成状态'}`, 'invalid');
-      if (typeof choice?.message?.content !== 'string' || !choice.message.content.trim()) throw new TranslationError('模型返回空译文。', 'invalid');
-      return choice.message.content;
+      const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason.toLowerCase() : '';
+      if (finishReason === 'length' || finishReason === 'max_tokens') throw new TranslationError('模型输出达到上限，正在缩小内容重试。', 'truncated');
+      if (!['stop', 'end_turn', 'eos'].includes(finishReason)) throw new TranslationError(`模型未正常完成：${choice?.finish_reason || '缺少完成状态'}`, 'invalid');
+      const rawContent = typeof choice?.message?.content === 'string' ? choice.message.content : '';
+      if (!rawContent.trim()) throw new TranslationError('模型返回空译文。', 'invalid');
+      return rawContent;
     } catch (error) {
       if (error instanceof TranslationError) throw error;
       const message = error instanceof Error ? error.message : String(error);

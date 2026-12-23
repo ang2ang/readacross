@@ -604,3 +604,199 @@ test('packaged worker closes after reporting an OCR failure', async () => {
   runInNewContext(script,{self});self.postMessage({status:'resolve'});assert.equal(closed,0);
   self.postMessage({status:'reject',data:'load failed'});assert.equal(closed,1);assert.equal(messages.length,2);onError();assert.equal(closed,2);
 });
+
+test('non-invasive block extraction preserves exact line ranges on LF/CRLF, footnotes and starting HR', () => {
+  const crlf = '---\r\n\r\nFirst paragraph.\r\n\r\nSecond paragraph[^1].\r\n\r\n[^1]: Footnote body.\r\n\r\nFirst paragraph.\r\n';
+  const blocks = m.extractBlocks(crlf);
+  assert.equal(blocks.length, 4);
+  assert.equal(blocks[0].text, 'First paragraph.');
+  assert.equal(blocks[0].lineStart, 2);
+  assert.equal(blocks[0].lineEnd, 2);
+  assert.equal(blocks[2].text, '[^1]: Footnote body.');
+  assert.equal(blocks[3].text, 'First paragraph.');
+  assert.notEqual(blocks[0].id, blocks[3].id);
+  assert.equal(blocks[0].sourceHash, blocks[3].sourceHash);
+});
+
+test('sidecar TranslationStore persists, reuses by sourceHash, renames and clears without touching notes', async () => {
+  const files = new Map();
+  const dirs = new Set();
+  const adapter = {
+    exists: async p => files.has(p) || dirs.has(p),
+    read: async p => { if (!files.has(p)) throw new Error('ENOENT'); return files.get(p); },
+    write: async (p, d) => { files.set(p, d); },
+    remove: async p => { files.delete(p); },
+    mkdir: async p => { dirs.add(p); },
+  };
+  const store = new m.TranslationStore(null, '.obsidian/plugins/readacross', adapter);
+  const blocks = m.extractBlocks('# Title\n\nBody paragraph.');
+  await store.setEntry('notes/demo.md', {
+    id: blocks[0].id, sourceHash: blocks[0].sourceHash, translation: '# 标题',
+    language: '简体中文', model: 'translategemma:4b', created: new Date().toISOString(),
+  });
+  assert.equal(store.countMatching('notes/demo.md', blocks), 1);
+  assert.equal(store.getEntry('notes/demo.md', blocks[0])?.translation, '# 标题');
+  // Fallback lookup by sourceHash when duplicate shifts ID suffix
+  assert.equal(store.getEntry('notes/demo.md', { id: blocks[0].id + '-2', sourceHash: blocks[0].sourceHash })?.translation, '# 标题');
+  // Reload from disk in a fresh store instance
+  const reloaded = new m.TranslationStore(null, '.obsidian/plugins/readacross', adapter);
+  await reloaded.load('notes/demo.md');
+  assert.equal(reloaded.getEntry('notes/demo.md', blocks[0])?.translation, '# 标题');
+  // Rename migrates sidecar
+  await reloaded.rename('notes/demo.md', 'notes/renamed.md');
+  assert.equal(reloaded.hasAny('notes/demo.md'), false);
+  assert.equal(reloaded.getEntry('notes/renamed.md', blocks[0])?.translation, '# 标题');
+  // Clear removes sidecar
+  await reloaded.clear('notes/renamed.md');
+  assert.equal(reloaded.hasAny('notes/renamed.md'), false);
+});
+
+test('stripLegacyMarkers restores clean original Markdown and migrates translations; exportBilingualMarkdown builds a copy', () => {
+  const original = '# Heading\n\nFirst paragraph.\n\nSecond paragraph.';
+  let legacy = prepared(original);
+  for (const g of m.parseMarkdown(legacy).groups) {
+    legacy = m.writeTranslation(legacy, g, '译文：' + g.text, '简体中文', 'test').text;
+  }
+  const { cleanText, importedEntries, recoveredFromDamage } = m.stripLegacyMarkers(legacy);
+  assert.equal(recoveredFromDamage, false);
+  assert.equal(cleanText, original);
+  assert.equal(importedEntries.length, 3);
+  const map = new Map(importedEntries.map(e => [e.id, e]));
+  const bilingual = m.exportBilingualMarkdown(cleanText, block => map.get(block.id));
+  assert.ok(bilingual.includes('> [!readacross]\n> 译文：First paragraph.'));
+  assert.ok(!bilingual.includes('readacross:source'));
+  // Damaged legacy markers still recover readable clean text
+  const damaged = legacy.replace('<!-- /readacross:source -->', '');
+  const recovered = m.stripLegacyMarkers(damaged);
+  assert.equal(recovered.recoveredFromDamage, true);
+  assert.ok(!recovered.cleanText.includes('readacross:'));
+  assert.ok(recovered.cleanText.includes('First paragraph.'));
+});
+
+test('non-invasive Live Preview renders translation widgets when visible and zero decorations when hidden', () => {
+  const doc = '# Heading\n\nFirst paragraph.\n\nSecond paragraph.';
+  const blocks = m.extractBlocks(doc);
+  const errors = { [blocks[2].id]: { sourceHash: blocks[2].sourceHash, message: 'Temporary error' } };
+  const lookup = (_path, block) => block.id === blocks[1].id ? '第一段译文。' : undefined;
+  let shown = true;
+  const field = m.livePreviewExtension(() => shown, () => errors, () => {}, lookup);
+  const stateOn = m.EditorState.create({ doc, extensions: [m.editorInfoField, m.editorLivePreviewField, field] });
+  const widgetsOn = [];
+  stateOn.field(field).between(0, doc.length, (from, to, deco) => { if (deco.spec.widget) widgetsOn.push(from); });
+  assert.deepEqual(widgetsOn, [blocks[1].to, blocks[2].to]);
+  shown = false;
+  const stateOff = m.EditorState.create({ doc, extensions: [m.editorInfoField, m.editorLivePreviewField, field] });
+  assert.equal(stateOff.field(field).size, 0);
+});
+
+test('legacy Live Preview hiding restores exact line spacing with zero extra blank lines and hides error widgets', () => {
+  const original = '# Heading\n\nFirst paragraph.\n\nSecond paragraph.';
+  let doc = prepared(original);
+  for (const g of m.parseMarkdown(doc).groups) doc = m.writeTranslation(doc, g, '译文。', '简体中文', 'test').text;
+  let hidden = doc;
+  for (const r of [...m.livePreviewRanges(doc, true)].reverse()) hidden = hidden.slice(0, r.from) + hidden.slice(r.to);
+  assert.equal(hidden, original);
+  let shown = doc;
+  for (const r of [...m.livePreviewRanges(doc, false)].reverse()) shown = shown.slice(0, r.from) + shown.slice(r.to);
+  assert.ok(!/\n{3,}/.test(shown));
+  const groups = m.parseMarkdown(doc).groups;
+  const field = m.livePreviewExtension(() => false, () => ({ [groups[0].id]: { sourceHash: groups[0].sourceHash, message: 'err' } }), () => {});
+  const state = m.EditorState.create({ doc, extensions: [m.editorInfoField, m.editorLivePreviewField, field] });
+  let errorWidgets = 0;
+  state.field(field).between(0, doc.length, (_from, _to, deco) => { if (deco.spec.widget) errorWidgets++; });
+  assert.equal(errorWidgets, 0);
+});
+
+test('local-model robustness: CJK flanking, word reordering, currency, escapes, <think>, code fences, STOP, localhost Ollama, badges and Tier-3 fallback', async () => {
+  // Currency is not falsely matched as LaTeX math
+  const price = m.protectMarkdown('Basic costs $10 and Pro costs $20.');
+  assert.ok(price.text.includes('and Pro costs'));
+  // Local Ollama root gets /v1 and is detected as local endpoint
+  assert.equal(m.isLocalEndpoint('http://127.0.0.1:11434'), true);
+  assert.equal(m.isLocalEndpoint('https://api.deepseek.com/v1'), false);
+  assert.equal(m.completionEndpoint('http://localhost:11434'), 'http://localhost:11434/v1/chat/completions');
+  assert.equal(m.completionEndpoint('http://127.0.0.1:11434/'), 'http://127.0.0.1:11434/v1/chat/completions');
+  // Uppercase finish_reason STOP accepted
+  globalThis.requestHook = async () => ({ status: 200, text: JSON.stringify({ choices: [{ finish_reason: 'STOP', message: { content: '<think>plan</think>\n```markdown\n你好世界。\n```' } }] }), headers: {} });
+  const rawResp = await new m.ObsidianTransport(settings(), '').request('Hello world.', 'Translate.', 128);
+  assert.equal(m.cleanModelOutput(rawResp), '你好世界。');
+  // Linked image badge does not leave empty [](url)
+  assert.equal(m.stripTranslationLinks(m.stripEmbeds('[![Build](https://img.shields.io/a.svg)](https://github.com/x) Hello')).trim(), 'Hello');
+  // CJK bold around quotes/parens, underscore italic, word-order shift, escaped stars, email autolink
+  const cases = [
+    ['The **"ReadAcross"** plugin.', t => t.replace('The ', '这个').replace('"ReadAcross"', '“ReadAcross”').replace(' plugin.', '插件。')],
+    ['Read **Foo (Bar)**\'s design.', t => t.replace('Read ', '阅读').replace('Foo (Bar)', '甲（乙）').replace('\'s design.', '的设计。')],
+    ['This is _italic_—and more.', t => t.replace('This is ', '这是').replace('italic', '斜体').replace('—and more.', '以及更多。')],
+    ['In **2024**, we launched.', t => t.replace(/^In\s+/, '').replace(', we launched.', '，我们发布了。')],
+    ['Use \\*literal stars\\* here.', t => t.replace('Use ', '使用').replace('literal stars', '字面星号').replace(' here.', '。')],
+    ['Contact test@example.com now.', t => t.replace('Contact ', '联系 ').replace(' now.', '。')],
+    ['- **Scarcity is real.** Customer advances surged.', t => t.replace('Scarcity is real.', '稀缺是真实的。').replace(' Customer advances surged.', '客户预付款激增。')],
+  ];
+  for (const [src, fn] of cases) {
+    const runner = new m.TranslationRunner(settings(), { async request(text) { return fn(text); } }, { async save() { return 'saved'; } }, task(), () => {});
+    const out = await runner.translate(m.sourceBlock(src, { type: 'markdown' }));
+    assert.ok(out.length > 0 && !out.includes('⟪RA'));
+  }
+  // Tier-3 fallback still rejects broken block structure like turning a paragraph into a heading
+  const badRunner = new m.TranslationRunner(settings(), { async request() { return '# Unexpected heading'; } }, { async save() { return 'saved'; } }, task(), () => {});
+  await assert.rejects(badRunner.translate(m.sourceBlock('Normal **bold** paragraph.', { type: 'markdown' })), /Markdown 结构/);
+});
+
+test('single-block runner accepts retries for other failed blocks, rejects while paused, and treats skipped manual reviews as non-errors', async () => {
+  const b1 = m.sourceBlock('Block one.', { type: 'markdown' });
+  const b2 = m.sourceBlock('Block two.', { type: 'markdown' });
+  let release;
+  const saved = [];
+  const runner = new m.TranslationRunner(
+    settings(),
+    { request(text) { if (text.includes('one')) return new Promise(r => { release = r; }); return Promise.resolve('块二译文。'); } },
+    { async save(block) { saved.push(block.id); return block.id === b1.id ? 'skipped' : 'saved'; } },
+    task(),
+    () => {},
+  );
+  const running = runner.run([b1]);
+  await new Promise(r => setImmediate(r));
+  // Can queue b2 onto active runner
+  assert.equal(runner.retry(b2), true);
+  assert.equal(runner.retry(b2), false); // duplicate rejected
+  // While paused, retry returns false instead of freezing
+  runner.pause();
+  assert.equal(runner.retry(m.sourceBlock('Block three.', { type: 'markdown' })), false);
+  runner.resume();
+  release('块一译文。');
+  const final = await running;
+  assert.equal(final.status, 'complete');
+  assert.equal(final.failed, 0);
+  assert.deepEqual(saved.sort(), [b1.id, b2.id].sort());
+});
+
+test('local-mode concurrency=1 translates blocks strictly in reading order and Live Preview shows loading indicator only when visible', async () => {
+  const blocks = ['First block.', 'Second block.', 'Third block.'].map(text => m.sourceBlock(text, { type: 'markdown' }));
+  const started = []; const saved = [];
+  const runner = new m.TranslationRunner(
+    settings(),
+    { async request(text) { started.push(text); await new Promise(r => setTimeout(r, text.includes('First') ? 25 : 5)); return text + '译'; } },
+    { async save(block) { saved.push(block.text); return 'saved'; } },
+    task(),
+    () => {},
+    undefined,
+    undefined,
+    () => {},
+    1,
+  );
+  await runner.run(blocks);
+  assert.deepEqual(started, ['First block.', 'Second block.', 'Third block.']);
+  assert.deepEqual(saved, ['First block.', 'Second block.', 'Third block.']);
+
+  const doc = 'First block.\n\nSecond block.';
+  const extracted = m.extractBlocks(doc);
+  let shown = true;
+  const field = m.livePreviewExtension(() => shown, () => ({}), () => {}, undefined, undefined, (_path, id) => id === extracted[0].id);
+  const stateOn = m.EditorState.create({ doc, extensions: [m.editorInfoField, m.editorLivePreviewField, field] });
+  const widgets = [];
+  stateOn.field(field).between(0, doc.length, (from, _to, deco) => { if (deco.spec.widget) widgets.push(from); });
+  assert.deepEqual(widgets, [extracted[0].to]);
+  shown = false;
+  const stateOff = m.EditorState.create({ doc, extensions: [m.editorInfoField, m.editorLivePreviewField, field] });
+  assert.equal(stateOff.field(field).size, 0);
+});

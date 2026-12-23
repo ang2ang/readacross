@@ -1,5 +1,5 @@
 import { francAll } from 'franc-min';
-import { parseMarkdown, sourceLanguageParagraphs, type ParsedMarkdown } from './markdown';
+import { extractBlocks, hasLegacyMarkers, parseMarkdown, sourceLanguageParagraphs, type ParsedMarkdown } from './markdown';
 
 const TARGETS: Record<string, string> = {
   简体中文: 'cmn-Hans', 'zh-cn': 'cmn-Hans', 'zh-hans': 'cmn-Hans',
@@ -22,9 +22,16 @@ function foreignScript(text: string, code: string): boolean {
   const arabic = count(text, /\p{Script=Arabic}/gu);
   if (code !== 'cmn' && code !== 'jpn' && han >= 8 || code !== 'jpn' && kana >= 4 || code !== 'kor' && hangul >= 4 || code !== 'rus' && cyrillic >= 8 || code !== 'arb' && arabic >= 8) return true;
   if (['cmn', 'jpn', 'kor', 'rus', 'arb'].includes(code)) {
-    // A few product names are fine; a substantial Latin passage still needs
-    // a translation entry point even when most of the note uses another script.
-    for (const run of text.match(/[\p{Script=Latin}\p{M}\s,'’";:!?().-]+/gu) || []) if (count(run, /\p{Script=Latin}/gu) >= 30) return true;
+    // A few product names or technical stack terms inside a predominantly
+    // native-script paragraph should not look like a foreign-language passage.
+    const nativeCount = code === 'cmn' ? han : code === 'jpn' ? han + kana : code === 'kor' ? hangul : code === 'rus' ? cyrillic : arabic;
+    for (const run of text.match(/[\p{Script=Latin}\p{M}\s,'’";:!?().-]+/gu) || []) {
+      const latin = count(run, /\p{Script=Latin}/gu);
+      if (latin < 30) continue;
+      const words = run.trim().split(/\s+/).filter(w => /[a-zA-Z]{2,}/.test(w));
+      const looksLikeProse = words.length >= 6 && /\b(?:the|and|that|with|from|this|have|will|are|for|was|not|but|you|they|which|when|what|about|into|their|there|would|could|should)\b/i.test(run);
+      if (looksLikeProse || nativeCount < 15 || latin >= nativeCount * 1.2) return true;
+    }
   }
   return false;
 }
@@ -65,24 +72,32 @@ export async function matchesTargetLanguage(paragraphs: string[], target: string
   return true;
 }
 
-interface NoteAnalysis { completed: number; damaged: boolean; matchesTarget: boolean; pending: boolean }
-interface CachedAnalysis extends NoteAnalysis { text: string; target: string; parsed?: ParsedMarkdown; timer?: ReturnType<typeof setTimeout> }
+export interface NoteAnalysis { completed: number; damaged: boolean; legacy: boolean; matchesTarget: boolean; pending: boolean }
+interface CachedAnalysis extends NoteAnalysis { text: string; target: string; storedCompleted: number; parsed?: ParsedMarkdown; timer?: ReturnType<typeof setTimeout> }
 
 /** Runtime-only results, keyed by original Markdown and target. No note writes. */
 export class NoteLanguageCache {
   private entries = new Map<string, CachedAnalysis>();
   constructor(private changed: () => void) {}
-  get(path: string, text: string, target: string): NoteAnalysis {
+  get(path: string, text: string, target: string, storedCompleted = 0): NoteAnalysis {
     const previous = this.entries.get(path);
-    if (previous?.text === text && previous.target === target) return previous;
+    if (previous?.text === text && previous.target === target && previous.storedCompleted === storedCompleted) return previous;
     if (previous?.timer) clearTimeout(previous.timer);
-    const result: CachedAnalysis = { text, target, completed: 0, damaged: false, matchesTarget: previous?.target === target && previous.matchesTarget || false, pending: false };
+    const legacy = hasLegacyMarkers(text);
+    const result: CachedAnalysis = { text, target, storedCompleted, completed: storedCompleted, damaged: false, legacy, matchesTarget: previous?.target === target && previous.matchesTarget || false, pending: false };
     this.entries.set(path, result);
-    try {
-      result.parsed = previous?.text === text && previous.parsed ? previous.parsed : parseMarkdown(text);
-      result.completed = result.parsed.groups.filter(group => group.entry).length;
-      if (result.completed) { result.matchesTarget = false; return result; }
-    } catch { result.damaged = true; result.matchesTarget = false; return result; }
+    if (legacy) {
+      try {
+        result.parsed = previous?.text === text && previous.parsed ? previous.parsed : parseMarkdown(text);
+        result.completed = Math.max(storedCompleted, result.parsed.groups.filter(group => group.entry).length);
+        if (result.completed) { result.matchesTarget = false; return result; }
+      } catch { result.damaged = true; result.matchesTarget = false; return result; }
+    } else if (storedCompleted > 0) {
+      result.matchesTarget = false;
+      return result;
+    } else {
+      void extractBlocks;
+    }
     result.pending = true;
     result.timer = setTimeout(() => {
       result.timer = undefined;

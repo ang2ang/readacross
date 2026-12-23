@@ -21,6 +21,22 @@ export interface BlockMeta {
   configuration?: string;
 }
 export interface TranslationEntry { meta: BlockMeta; original: string; translation: string }
+export interface StoredBlockTranslation {
+  id: string;
+  sourceHash: string;
+  translation: string;
+  language: string;
+  model: string;
+  configuration?: string;
+  created: string;
+  manual?: boolean;
+}
+export interface NoteTranslationFile {
+  version: 1;
+  path: string;
+  updated: string;
+  entries: Record<string, StoredBlockTranslation>;
+}
 export interface ModelSettings {
   baseUrl: string;
   model: string;
@@ -53,7 +69,8 @@ export interface TaskState {
   attachment?: { pages: number[]; forceOcr: boolean; fingerprint: string };
 }
 export interface SourceAdapter { extract(): AsyncIterable<SourceBlock> }
-export interface TranslationWriter { save(block: SourceBlock, translation: string): Promise<boolean> }
+export type SaveOutcome = boolean | 'saved' | 'skipped' | 'conflict';
+export interface TranslationWriter { save(block: SourceBlock, translation: string): Promise<SaveOutcome> }
 export interface TranslationTransport { request(text: string, system: string, outputTokens: number): Promise<string> }
 export const DEFAULT_SETTINGS: ModelSettings = {
   baseUrl: 'https://api.deepseek.com/v1', model: '', secretId: 'readacross-api-key',

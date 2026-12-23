@@ -1,9 +1,9 @@
 {
   "id": "readacross",
   "name": "ReadAcross",
-  "version": "0.1.11",
+  "version": "0.2.0",
   "minAppVersion": "1.11.4",
-  "description": "在 vault 中保存双语笔记，按需翻译 Markdown、PDF 和图片，并独立控制译文显示。",
+  "description": "不改写原笔记的双语阅读插件，按需翻译 Markdown、PDF 和图片，支持本地模型并独立控制译文显示。",
   "author": "ReadAcross",
   "isDesktopOnly": true
 }

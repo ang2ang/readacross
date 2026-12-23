@@ -3,6 +3,17 @@ import type { MarkdownView } from 'obsidian';
 
 interface ReadingAnchor { line: number; block?: { element: HTMLElement; text: string; top: number } }
 
+function sourceTextOf(el: HTMLElement): string {
+  const slot = el.querySelector?.('.readacross-block-slot');
+  if (!slot) return el.textContent ?? '';
+  let text = '';
+  for (const child of Array.from(el.childNodes)) {
+    if (child instanceof HTMLElement && child.classList.contains('readacross-block-slot')) continue;
+    text += child.textContent ?? '';
+  }
+  return text;
+}
+
 export function mapReadingLine(before: string, after: string, line: number, changes: ChangeDesc): number {
   const oldDoc = Text.of(before.split('\n')); const newDoc = Text.of(after.split('\n'));
   const whole = Math.max(0, Math.min(oldDoc.lines - 1, Math.floor(line)));
@@ -21,8 +32,8 @@ export class ReadingPositions {
     if (typeof line !== 'number' || !Number.isFinite(line)) return;
     const scroller = view.containerEl.querySelector<HTMLElement>('.markdown-preview-view');
     const blocks = [...(scroller?.querySelectorAll<HTMLElement>('.markdown-preview-section > div') ?? [])];
-    const element = blocks.find(el => el.textContent?.trim() && !el.querySelector('.callout[data-callout="readacross"], .readacross-block-error') && el.getBoundingClientRect().bottom > scroller!.getBoundingClientRect().top);
-    return { line, block: element ? { element, text: element.textContent!, top: element.getBoundingClientRect().top - scroller!.getBoundingClientRect().top } : undefined };
+    const element = blocks.find(el => sourceTextOf(el).trim() && !el.querySelector('.callout[data-callout="readacross"]') && el.getBoundingClientRect().bottom > scroller!.getBoundingClientRect().top);
+    return { line, block: element ? { element, text: sourceTextOf(element), top: element.getBoundingClientRect().top - scroller!.getBoundingClientRect().top } : undefined };
   }
   restore(view: MarkdownView, after: string, line: number, block?: ReadingAnchor['block']): () => void {
     this.pending.get(view)?.cancel();
@@ -41,8 +52,8 @@ export class ReadingPositions {
       if (cancelled) return true;
       if (view.file?.path !== path || view.getMode() !== 'preview' || !scroller.isConnected) { cancel(); return true; }
       let anchor = block?.element;
-      if (block && (!anchor?.isConnected || anchor.textContent !== block.text)) {
-        const matches = [...scroller.querySelectorAll<HTMLElement>('.markdown-preview-section > div')].filter(el => el.textContent === block.text && !el.querySelector('.callout[data-callout="readacross"], .readacross-block-error'));
+      if (block && (!anchor?.isConnected || sourceTextOf(anchor) !== block.text)) {
+        const matches = [...scroller.querySelectorAll<HTMLElement>('.markdown-preview-section > div')].filter(el => sourceTextOf(el) === block.text && !el.querySelector('.callout[data-callout="readacross"]'));
         anchor = matches.length === 1 ? matches[0] : undefined;
       }
       if (anchor?.isConnected && block) {
